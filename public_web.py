@@ -229,20 +229,61 @@ def index():
         t_date = all_t_events[0].get("date")
         t_fmt = all_t_events[0].get("format_name")
         
-        # find winner (rank 1)
-        winner_name = ""
-        participants = 0
+        # Mapeo rápido de IDs a nombres de jugadores
+        pid_to_name = {}
+        for p in leaderboard:
+            if "player_id" in p:
+                pid_to_name[str(p["player_id"])] = p["name"]
+            if "profile_id" in p:
+                pid_to_name[str(p["profile_id"])] = p["name"]
+
+        # Recopilar todos los participantes de este torneo
+        t_participants = []
         for pid, t_list in tournaments_map.items():
             for t in t_list:
                 if t.get("tournament_id") == t_id:
-                    participants += 1
-                    if t.get("rank") == 1:
-                        # find name
-                        real_pid = None
-                        for p in leaderboard:
-                            if str(p["player_id"]) == str(pid):
-                                winner_name = p["name"]
-                                break
+                    pname = pid_to_name.get(str(pid), f"Jugador #{pid}")
+                    t_participants.append({
+                        "pid": pid,
+                        "name": pname,
+                        "points": t.get("points", 0),
+                        "rank": t.get("rank", 0)
+                    })
+        
+        participants = len(t_participants)
+        winner_name = ""
+
+        # 1. Si alguno tiene rank == 1 explícito
+        for tp in t_participants:
+            if tp["rank"] == 1:
+                winner_name = tp["name"]
+                break
+        
+        # 2. Si rank es 0 o no está definido, el ganador es el de mayor puntaje
+        if not winner_name and t_participants:
+            t_participants.sort(key=lambda x: x["points"], reverse=True)
+            winner_name = t_participants[0]["name"]
+
+        # 3. Fallback: buscar directamente en el historial JSON si es necesario
+        if not winner_name or winner_name.startswith("Jugador #"):
+            try:
+                import glob
+                history_files = glob.glob(os.path.join(base_dir, "data", "history", "*.json"))
+                history_files.sort(reverse=True)
+                for hf in history_files[:3]:
+                    with open(hf, "r", encoding="utf-8") as f:
+                        hdata = json.load(f)
+                    h_players = hdata.get("manager", {}).get("players", [])
+                    if h_players:
+                        sorted_h = sorted(h_players, key=lambda x: x.get("points", 0), reverse=True)
+                        if sorted_h:
+                            winner_name = sorted_h[0].get("name", winner_name)
+                            break
+            except Exception:
+                pass
+
+        if not winner_name:
+            winner_name = "Por definir"
                                 
         latest_tournament = {
             "id": t_id,

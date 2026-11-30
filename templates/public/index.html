@@ -130,7 +130,7 @@
             <h3>Torneo #{{ latest_tournament.id }} ({{ latest_tournament.format_name }})</h3>
             <p><strong>Fecha:</strong> {{ latest_tournament.date }}</p>
             <p><strong>Participantes:</strong> {{ latest_tournament.participants }}</p>
-            <p><strong>Campeón:</strong> 🏆 {{ latest_tournament.winner }}</p>
+            <p><strong>Campeón:</strong> <span style="color: #facc15; font-weight: 800;">🏆 {{ latest_tournament.winner }}</span></p>
         </div>
         {% else %}
         <p class="placeholder-text">Aún no hay torneos registrados.</p>
