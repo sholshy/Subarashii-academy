@@ -80,15 +80,41 @@
 
 <div class="two-columns">
     <section class="latest-achievements">
-        <h2>ÚLTIMOS LOGROS</h2>
+        <div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1rem;">
+            <h2 style="margin-bottom: 0;">ÚLTIMOS LOGROS</h2>
+            <small style="color: #94a3b8; font-size: 0.75rem;">💡 Pasa el mouse o haz clic para ver detalles</small>
+        </div>
         <div class="ach-list">
             {% for a in latest_achievements %}
-            <div class="ach-item">
+            <div class="ach-item ach-interactive" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" data-ach-name="{{ a.name }}">
                 <div class="ach-icon">{{ a.icon }}</div>
                 <div class="ach-text">
-                    <h4>{{ a.name }}</h4>
-                    <p>{{ a.player_name }}</p>
-                    <small>Hace poco</small>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                        <h4>{{ a.name }}</h4>
+                        <span class="ach-badge-info" title="Ver explicación">ℹ️</span>
+                    </div>
+                    <p class="ach-player-name">{{ a.player_name }}</p>
+                    <small>{{ a.formatted_date or 'Reciente' }}</small>
+                </div>
+
+                <!-- POPUP / EXPLICACIÓN DEL LOGRO -->
+                <div class="ach-popup" role="tooltip">
+                    <div class="ach-popup-arrow"></div>
+                    <div class="ach-popup-header">
+                        <span class="ach-popup-icon">{{ a.icon }}</span>
+                        <div class="ach-popup-title-box">
+                            <span class="ach-rarity-pill rarity-{{ (a.rarity or 'común')|lower }}">{{ a.rarity or 'Común' }}</span>
+                            <strong class="ach-popup-name">{{ a.name }}</strong>
+                        </div>
+                    </div>
+                    <div class="ach-popup-body">
+                        <div class="ach-popup-mission-label">¿QUÉ SE CUMPLIÓ?</div>
+                        <p class="ach-popup-desc">{{ a.description }}</p>
+                        <div class="ach-popup-footer">
+                            <span class="ach-popup-xp">⚡ +{{ a.xp_reward }} XP</span>
+                            <span class="ach-popup-who">Obtenido por: <strong>{{ a.player_name }}</strong></span>
+                        </div>
+                    </div>
                 </div>
             </div>
             {% else %}
@@ -111,4 +137,256 @@
         {% endif %}
     </section>
 </div>
+
+<style>
+/* Estilos para el popup interactivo de logros */
+.ach-interactive {
+    position: relative;
+    cursor: pointer;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    user-select: none;
+}
+
+.ach-interactive:hover,
+.ach-interactive.popup-active {
+    border-color: #38bdf8 !important;
+    background: rgba(30, 41, 59, 0.95) !important;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 15px rgba(56, 189, 248, 0.2);
+}
+
+.ach-badge-info {
+    font-size: 0.85rem;
+    opacity: 0.7;
+    transition: opacity 0.2s, transform 0.2s;
+}
+
+.ach-interactive:hover .ach-badge-info,
+.ach-interactive.popup-active .ach-badge-info {
+    opacity: 1;
+    transform: scale(1.15);
+}
+
+/* El Pop-up flotante */
+.ach-popup {
+    position: absolute;
+    bottom: calc(100% + 12px);
+    left: 50%;
+    transform: translateX(-50%) translateY(6px);
+    width: 320px;
+    max-width: 90vw;
+    background: linear-gradient(145deg, #0b1329 0%, #0f172a 100%);
+    border: 1px solid #38bdf8;
+    border-radius: 10px;
+    padding: 12px 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), 0 0 15px rgba(56, 189, 248, 0.25);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+    z-index: 999;
+    text-align: left;
+}
+
+/* Mostrar con Hover o con Click (.popup-active) */
+.ach-interactive:hover .ach-popup,
+.ach-interactive.popup-active .ach-popup {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* Flechita apuntando hacia abajo hacia el elemento */
+.ach-popup-arrow {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 7px;
+    border-style: solid;
+    border-color: #38bdf8 transparent transparent transparent;
+}
+
+.ach-popup-arrow::after {
+    content: "";
+    position: absolute;
+    bottom: 1px;
+    left: -6px;
+    border-width: 6px;
+    border-style: solid;
+    border-color: #0b1329 transparent transparent transparent;
+}
+
+/* Header del popup */
+.ach-popup-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+}
+
+.ach-popup-icon {
+    font-size: 1.8rem;
+    line-height: 1;
+}
+
+.ach-popup-title-box {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ach-popup-name {
+    color: #f8fafc;
+    font-size: 0.95rem;
+    font-family: 'Inter', sans-serif;
+    font-weight: 700;
+}
+
+.ach-rarity-pill {
+    align-self: flex-start;
+    font-size: 0.65rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+}
+
+.rarity-común, .rarity-comun {
+    background: rgba(56, 189, 248, 0.2);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.rarity-raro {
+    background: rgba(96, 165, 250, 0.2);
+    color: #60a5fa;
+    border: 1px solid rgba(96, 165, 250, 0.4);
+}
+
+.rarity-épico, .rarity-epico {
+    background: rgba(192, 132, 252, 0.2);
+    color: #c084fc;
+    border: 1px solid rgba(192, 132, 252, 0.4);
+}
+
+.rarity-legendario {
+    background: rgba(250, 204, 21, 0.2);
+    color: #facc15;
+    border: 1px solid rgba(250, 204, 21, 0.5);
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.3);
+}
+
+/* Cuerpo y explicación */
+.ach-popup-mission-label {
+    font-size: 0.68rem;
+    font-family: 'Orbitron', sans-serif;
+    color: #38bdf8;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+    font-weight: 700;
+}
+
+.ach-popup-desc {
+    color: #e2e8f0 !important;
+    font-size: 0.85rem !important;
+    line-height: 1.4 !important;
+    margin: 0 0 10px 0 !important;
+    background: rgba(15, 23, 42, 0.6);
+    border-left: 3px solid #38bdf8;
+    padding: 6px 8px;
+    border-radius: 4px;
+}
+
+.ach-popup-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.75rem;
+    color: #94a3b8;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+    padding-top: 6px;
+}
+
+.ach-popup-xp {
+    color: #facc15;
+    font-weight: 800;
+}
+
+.ach-popup-who strong {
+    color: #f1f5f9;
+}
+
+/* En pantallas móviles ajustar la posición para evitar desborde */
+@media (max-width: 768px) {
+    .ach-popup {
+        left: 0;
+        transform: translateY(6px);
+        width: 100%;
+    }
+    .ach-interactive:hover .ach-popup,
+    .ach-interactive.popup-active .ach-popup {
+        transform: translateY(0);
+    }
+    .ach-popup-arrow {
+        left: 20%;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const achItems = document.querySelectorAll('.ach-interactive');
+    
+    achItems.forEach(item => {
+        // Toggle al hacer clic
+        item.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const wasActive = this.classList.contains('popup-active');
+            
+            // Cerrar todos los demás popups
+            achItems.forEach(other => other.classList.remove('popup-active'));
+            
+            if (!wasActive) {
+                this.classList.add('popup-active');
+                this.setAttribute('aria-expanded', 'true');
+            } else {
+                this.setAttribute('aria-expanded', 'false');
+            }
+        });
+
+        // Soporte de accesibilidad con teclado (Enter o Espacio)
+        item.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                this.click();
+            }
+        });
+    });
+
+    // Cerrar cualquier popup abierto al hacer clic fuera
+    document.addEventListener('click', function(e) {
+        achItems.forEach(item => {
+            if (!item.contains(e.target)) {
+                item.classList.remove('popup-active');
+                item.setAttribute('aria-expanded', 'false');
+            }
+        });
+    });
+
+    // Cerrar con tecla Escape
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            achItems.forEach(item => {
+                item.classList.remove('popup-active');
+                item.setAttribute('aria-expanded', 'false');
+            });
+        }
+    });
+});
+</script>
 {% endblock %}

@@ -196,12 +196,26 @@ def index():
         with open(os.path.join(base_dir, "data", "achievements", "catalog.json"), 'r', encoding='utf-8') as f:
             cat_ach = {a["id"]: a for a in json.load(f).get("achievements", [])}
             for la in latest_achievements:
-                la["name"] = cat_ach.get(la["achievement_id"], {}).get("name", la["achievement_id"])
-                la["icon"] = cat_ach.get(la["achievement_id"], {}).get("icon", "🏆")
-    except:
+                ach_info = cat_ach.get(la["achievement_id"], {})
+                la["name"] = ach_info.get("name", la["achievement_id"])
+                la["description"] = ach_info.get("description", "Logro oficial desbloqueado en Subarashii Duel Academy.")
+                la["xp_reward"] = ach_info.get("xp_reward", 50)
+                la["rarity"] = ach_info.get("rarity", "Común")
+                la["icon"] = ach_info.get("icon", "🏆")
+    except Exception:
         for la in latest_achievements:
             la["name"] = la["achievement_id"]
+            la["description"] = "Logro oficial desbloqueado en Subarashii Duel Academy."
+            la["xp_reward"] = 50
+            la["rarity"] = "Común"
             la["icon"] = "🏆"
+
+    for la in latest_achievements:
+        raw_d = la.get("date", "")
+        if raw_d and len(raw_d) >= 10:
+            la["formatted_date"] = raw_d[:10]
+        else:
+            la["formatted_date"] = "Reciente"
             
     # Ultimo torneo
     latest_tournament = None
