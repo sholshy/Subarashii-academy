@@ -18,8 +18,13 @@ def get_appdata_dir():
         path = os.path.join(appdata, "YGO_Tools")
     else:
         path = os.path.join(os.path.expanduser("~"), ".ygo_tools")
-    os.makedirs(path, exist_ok=True)
-    return path
+    try:
+        os.makedirs(path, exist_ok=True)
+        return path
+    except Exception:
+        # Fallback seguro a directorio local si AppData no es accesible
+        base_dir = os.path.abspath(os.path.dirname(__file__))
+        return base_dir
 
 def normalize_player_name(name: str) -> str:
     """

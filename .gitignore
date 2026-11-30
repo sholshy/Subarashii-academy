@@ -75,4 +75,6 @@ scratch/
 whatsapp_print_automation/impresos/
 whatsapp_print_automation/pendientes/
 data/*.bak*
+*.pre_repair_bak
+*.pre_repair_bak*
 

@@ -83,23 +83,54 @@ def organizer_auth_required(f):
 
 def get_snapshot_data():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    manifest_path = os.path.join(base_dir, "mock_server", "public_api", "manifest.json")
-    if not os.path.exists(manifest_path):
-        return None
-        
-    with open(manifest_path, 'r', encoding='utf-8') as f:
-        manifest = json.load(f)
-        
-    snapshot_filename = manifest.get("latest_snapshot")
-    if not snapshot_filename:
-        return None
-        
-    snapshot_path = os.path.join(base_dir, "mock_server", "public_api", snapshot_filename)
-    if not os.path.exists(snapshot_path):
-        return None
-        
-    with open(snapshot_path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+    mock_dir = os.path.join(base_dir, "mock_server", "public_api")
+    manifest_path = os.path.join(mock_dir, "manifest.json")
+    
+    snapshot_path = None
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, 'r', encoding='utf-8') as f:
+                manifest = json.load(f)
+            snapshot_filename = manifest.get("latest_snapshot")
+            if snapshot_filename:
+                candidate = os.path.join(mock_dir, snapshot_filename)
+                if os.path.exists(candidate):
+                    snapshot_path = candidate
+        except Exception:
+            pass
+
+    # Fallback 1: Si el snapshot del manifest no existe, buscar el snapshot_v*.json más reciente en mock_server
+    if not snapshot_path and os.path.exists(mock_dir):
+        import re, glob
+        snaps = glob.glob(os.path.join(mock_dir, "snapshot_v*.json"))
+        if snaps:
+            def extract_ver(p):
+                m = re.search(r'snapshot_v(\d+)\.json', p)
+                return int(m.group(1)) if m else -1
+            snaps.sort(key=extract_ver, reverse=True)
+            snapshot_path = snaps[0]
+
+    # Fallback 2: Buscar en data/academy/sync/snapshots/
+    if not snapshot_path:
+        sync_snaps_dir = os.path.join(base_dir, "data", "academy", "sync", "snapshots")
+        if os.path.exists(sync_snaps_dir):
+            import re, glob
+            snaps = glob.glob(os.path.join(sync_snaps_dir, "snapshot_v*.json"))
+            if snaps:
+                def extract_ver(p):
+                    m = re.search(r'snapshot_v(\d+)\.json', p)
+                    return int(m.group(1)) if m else -1
+                snaps.sort(key=extract_ver, reverse=True)
+                snapshot_path = snaps[0]
+
+    if snapshot_path and os.path.exists(snapshot_path):
+        try:
+            with open(snapshot_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            pass
+            
+    return None
 
 @app.route('/')
 def index():
@@ -841,6 +872,33 @@ def api_room_get_drops(room_code):
     trm = TournamentRoomManager()
     drops = trm.get_room_dropped_players(room_code)
     return jsonify({"success": True, "drops": drops})
+
+# ==========================================
+# ENDPOINTS DE SALUD Y MONITOREO
+# ==========================================
+
+@app.route('/api/health', methods=['GET'])
+@app.route('/health', methods=['GET'])
+def api_health():
+    """Endpoint de verificación de salud del sistema para monitorización y hosting."""
+    try:
+        import database
+        conn = database.get_connection()
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        db_ok = True
+    except Exception as db_err:
+        db_ok = False
+
+    status_code = 200 if db_ok else 500
+    return jsonify({
+        "status": "healthy" if db_ok else "unhealthy",
+        "timestamp": datetime.now().isoformat(),
+        "database": {
+            "status": "connected" if db_ok else "error"
+        },
+        "version": "1.0.0"
+    }), status_code
 
 # ==========================================
 # ENDPOINTS AUTENTICADOS PARA EL ORGANIZADOR

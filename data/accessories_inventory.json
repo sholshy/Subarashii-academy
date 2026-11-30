@@ -1,0 +1,92 @@
+[
+  {
+    "id": "acc_carpeta_9p",
+    "name": "Carpeta 9 Bolsillos (HunterCard)",
+    "cost": 12990.0,
+    "stock": 0,
+    "category": "Carpetas",
+    "sale_price": 12990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_carpeta_4p",
+    "name": "Carpeta 4 Bolsillos (HunterCard)",
+    "cost": 7990.0,
+    "stock": 0,
+    "category": "Carpetas",
+    "sale_price": 7990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_deckbox_cuero",
+    "name": "Deck Box Magnética Cuero",
+    "cost": 8990.0,
+    "stock": 0,
+    "category": "Deck Box",
+    "sale_price": 8990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_deckbox_std",
+    "name": "Deck Box Estándar PP",
+    "cost": 3990.0,
+    "stock": 0,
+    "category": "Deck Box",
+    "sale_price": 3990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_porta_playmat",
+    "name": "Porta Playmat Tubo Rígido",
+    "cost": 6990.0,
+    "stock": 0,
+    "category": "Porta Playmat",
+    "sale_price": 6990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_sleeves",
+    "name": "Protectores / Sleeves Mate",
+    "cost": 4990.0,
+    "stock": 0,
+    "category": "Protectores",
+    "sale_price": 4990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_b4747460",
+    "name": "Carpeta 4 Bolsillos Premium",
+    "cost": 10990.0,
+    "stock": 0,
+    "category": "Carpetas",
+    "sale_price": 10990.0,
+    "profit": 0.0
+  },
+  {
+    "id": "acc_7b1a5817",
+    "name": "Magnificent Maestros (Inglés)",
+    "cost": 28589.0,
+    "sale_price": 36000.0,
+    "stock": 7,
+    "category": "Otro",
+    "profit": 7411.0
+  },
+  {
+    "id": "acc_ee4ca33d",
+    "name": "Maestros Magnificos (Español)",
+    "cost": 26594.0,
+    "sale_price": 34000.0,
+    "stock": 7,
+    "category": "Otro",
+    "profit": 7406.0
+  },
+  {
+    "id": "acc_booster_std",
+    "name": "Sobre Booster Pack TCG",
+    "cost": 2700.0,
+    "sale_price": 4500.0,
+    "stock": 0,
+    "category": "Sobres",
+    "profit": 1800.0
+  }
+]

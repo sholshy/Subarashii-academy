@@ -179,18 +179,36 @@ def seed_players_from_snapshot(cursor=None):
     incluso en entornos cloud sin base de datos SQLite preexistente.
     """
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    manifest_path = os.path.join(base_dir, "mock_server", "public_api", "manifest.json")
-    if not os.path.exists(manifest_path):
+    mock_dir = os.path.join(base_dir, "mock_server", "public_api")
+    manifest_path = os.path.join(mock_dir, "manifest.json")
+    
+    snapshot_path = None
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, 'r', encoding='utf-8') as f:
+                manifest = json.load(f)
+            snapshot_filename = manifest.get("latest_snapshot")
+            if snapshot_filename:
+                candidate = os.path.join(mock_dir, snapshot_filename)
+                if os.path.exists(candidate):
+                    snapshot_path = candidate
+        except Exception:
+            pass
+
+    if not snapshot_path and os.path.exists(mock_dir):
+        import re, glob
+        snaps = glob.glob(os.path.join(mock_dir, "snapshot_v*.json"))
+        if snaps:
+            def extract_ver(p):
+                m = re.search(r'snapshot_v(\d+)\.json', p)
+                return int(m.group(1)) if m else -1
+            snaps.sort(key=extract_ver, reverse=True)
+            snapshot_path = snaps[0]
+
+    if not snapshot_path or not os.path.exists(snapshot_path):
         return
+
     try:
-        with open(manifest_path, 'r', encoding='utf-8') as f:
-            manifest = json.load(f)
-        snapshot_filename = manifest.get("latest_snapshot")
-        if not snapshot_filename:
-            return
-        snapshot_path = os.path.join(base_dir, "mock_server", "public_api", snapshot_filename)
-        if not os.path.exists(snapshot_path):
-            return
         with open(snapshot_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
 
