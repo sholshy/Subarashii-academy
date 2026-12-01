@@ -24,10 +24,17 @@ class TestQRGenerator:
         assert img.size[1] > 100
 
     def test_generate_showcase_sheet_a4(self, sample_showcase):
-        buffer = QRGeneratorService.generate_showcase_sheet_a4(sample_showcase, cols=2, rows=2)
+        buffer = QRGeneratorService.generate_showcase_sheet_a4(sample_showcase, cols=2, rows=2, export_format='png')
         assert buffer is not None
 
         img = Image.open(buffer)
         assert img.format == 'PNG'
         # A4 300 DPI dimensions
         assert img.size == (2480, 3508)
+
+    def test_generate_showcase_sheet_a4_pdf(self, sample_showcase):
+        buffer = QRGeneratorService.generate_showcase_sheet_a4(sample_showcase, cols=2, rows=2, export_format='pdf')
+        assert buffer is not None
+        pdf_bytes = buffer.getvalue()
+        assert len(pdf_bytes) > 1000
+        assert pdf_bytes.startswith(b'%PDF')

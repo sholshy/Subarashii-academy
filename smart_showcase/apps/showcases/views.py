@@ -24,8 +24,17 @@ def _get_request_user(request):
     return None
 
 def showcase_list_view(request):
-    """Listado general de vitrinas con resumen de ocupación (vista pública)."""
+    """
+    Listado general de vitrinas con resumen de ocupación.
+    Por defecto, abre automáticamente la vitrina que está activa actualmente a menos que se solicite ver todas (?all=1).
+    """
     showcases = Showcase.objects.prefetch_related('slots__assignments').all()
+
+    # Redirigir por defecto a la vitrina activa actual
+    if not request.GET.get('all') and not request.GET.get('list'):
+        active_showcase = showcases.filter(is_active=True).first()
+        if active_showcase:
+            return redirect('showcase_grid', showcase_id=active_showcase.id)
     
     showcase_data = []
     for s in showcases:
@@ -117,6 +126,7 @@ def showcase_grid_view(request, showcase_id):
 
     total_slots = showcase.slots.filter(is_active=True).count()
     occupied_count = SlotAssignment.objects.filter(slot__showcase=showcase, is_active=True).count()
+    all_showcases = Showcase.objects.filter(is_active=True).order_by('code')
 
     context = {
         'showcase': showcase,
@@ -125,6 +135,7 @@ def showcase_grid_view(request, showcase_id):
         'total_slots': total_slots,
         'occupied_count': occupied_count,
         'free_count': total_slots - occupied_count,
+        'all_showcases': all_showcases,
     }
     return render(request, 'showcases/grid.html', context)
 
@@ -170,12 +181,35 @@ def download_slot_qr_view(request, slot_id):
 
 @login_required
 def download_showcase_sheet_view(request, showcase_id):
-    """Descarga de la hoja completa A4 con todos los códigos QR de la vitrina en PNG/PDF."""
+    """
+    Descarga de la hoja completa A4 con todos los códigos QR y posiciones de la vitrina.
+    Soporta formato PDF multi-página (para impresión directa) o formato PNG de alta resolución (300 DPI).
+    """
     showcase = get_object_or_404(Showcase, id=showcase_id)
-    buffer = QRGeneratorService.generate_showcase_sheet_a4(showcase)
+    fmt = request.GET.get('format', 'pdf').lower()
+    if fmt not in ('pdf', 'png'):
+        fmt = 'pdf'
 
-    response = HttpResponse(buffer.getvalue(), content_type='image/png')
-    response['Content-Disposition'] = f'attachment; filename="Hoja_A4_Vitrinas_{showcase.code}.png"'
+    layout = request.GET.get('layout', 'large').lower()
+    cols, rows = (4, 4) if layout == 'compact' else (3, 4)
+
+    page_str = request.GET.get('page')
+    page_num = int(page_str) if page_str and page_str.isdigit() else None
+
+    buffer = QRGeneratorService.generate_showcase_sheet_a4(
+        showcase,
+        cols=cols,
+        rows=rows,
+        export_format=fmt,
+        page_number=page_num
+    )
+
+    if fmt == 'pdf':
+        response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="Lamina_A4_Vitrinas_{showcase.code}.pdf"'
+    else:
+        response = HttpResponse(buffer.getvalue(), content_type='image/png')
+        response['Content-Disposition'] = f'attachment; filename="Lamina_A4_Vitrinas_{showcase.code}.png"'
     return response
 
 def showcase_edit_view(request, showcase_id):

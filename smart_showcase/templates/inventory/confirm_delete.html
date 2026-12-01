@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+
+{% block title %}Eliminar Carta {{ item.sku }} - Subarashii{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto">
+    <div class="bg-slate-900 border border-rose-500/30 rounded-2xl p-6 shadow-2xl space-y-6">
+        <div class="flex items-center gap-3">
+            <span class="text-3xl">🗑️</span>
+            <div>
+                <h1 class="text-xl font-black text-rose-300">¿Eliminar Carta por Completo?</h1>
+                <p class="text-xs text-slate-400 mt-0.5">Esta acción eliminará la carta física y todo su registro.</p>
+            </div>
+        </div>
+
+        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
+            <div class="flex items-center gap-3 mb-2">
+                {% if item.print.display_image_url %}
+                    <img src="{{ item.print.display_image_url }}" alt="{{ item.print.card.name }}" class="w-12 h-16 object-contain rounded border border-slate-800">
+                {% endif %}
+                <div>
+                    <span class="font-mono text-amber-400 font-bold block">{{ item.sku }}</span>
+                    <strong class="text-slate-100 text-sm block">{{ item.print.card.name }}</strong>
+                    <span class="text-slate-400 text-[11px]">{{ item.print.print_code }} • {{ item.print.rarity }}</span>
+                </div>
+            </div>
+            <p class="text-slate-300">
+                Estado actual: <strong>{{ item.get_status_display }}</strong> (Condición: {{ item.get_condition_display }}).
+            </p>
+            <p class="text-slate-400 text-[11px]">
+                Se liberarán automáticamente los espacios de vitrina y se limpiará su historial de movimientos.
+            </p>
+        </div>
+
+        <form method="post" class="flex justify-end gap-3 pt-2 border-t border-slate-800">
+            {% csrf_token %}
+            <a href="{% url 'inventory_detail' item.id %}" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs rounded-xl">Cancelar</a>
+            <button type="submit" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 shadow-lg shadow-rose-600/20">
+                <span>🗑️</span> Sí, Eliminar Definitivamente
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}

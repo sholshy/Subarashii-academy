@@ -70,9 +70,14 @@
                             <span>✏️</span>
                         </a>
                     </div>
-                    <a href="{% url 'download_showcase_sheet' s.showcase.id %}" class="w-full py-2 px-4 bg-slate-950 hover:bg-slate-900 text-amber-400 border border-amber-500/30 font-semibold text-xs rounded-xl transition-colors flex items-center justify-center gap-2">
-                        <span>📄</span> Descargar Lámina A4 con QRs
-                    </a>
+                    <div class="flex items-center gap-2">
+                        <a href="{% url 'download_showcase_sheet' s.showcase.id %}?format=pdf" class="flex-1 py-2 px-3 bg-slate-950 hover:bg-slate-900 text-amber-400 border border-amber-500/30 font-semibold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5" title="Descargar PDF en tamaño A4 para imprimir y recortar">
+                            <span>📄</span> Imprimir A4 (PDF)
+                        </a>
+                        <a href="{% url 'download_showcase_sheet' s.showcase.id %}?format=png" class="py-2 px-2.5 bg-slate-950 hover:bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200 font-semibold text-xs rounded-xl transition-colors flex items-center justify-center" title="Descargar imagen PNG (300 DPI)">
+                            <span>🖼️</span>
+                        </a>
+                    </div>
                 </div>
             </div>
         {% empty %}

@@ -8,7 +8,12 @@
         <a href="{% url 'inventory_list' %}" class="text-sm text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1.5">
             &larr; Volver al Inventario
         </a>
-        <span class="text-xs font-mono text-slate-500">ID Base de Datos: #{{ item.id }}</span>
+        <div class="flex items-center gap-3">
+            <span class="text-xs font-mono text-slate-500">ID: #{{ item.id }}</span>
+            <a href="{% url 'inventory_delete' item.id %}" class="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5">
+                <span>🗑️</span> Eliminar Carta
+            </a>
+        </div>
     </div>
 
     <!-- Ficha del Ejemplar Físico -->

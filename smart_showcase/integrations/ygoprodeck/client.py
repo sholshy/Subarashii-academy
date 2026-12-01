@@ -13,6 +13,11 @@ class YGOPRODeckClient(BaseCatalogProvider):
         if item.get('card_images') and len(item['card_images']) > 0:
             image_url = item['card_images'][0].get('image_url')
 
+        card_prices = item.get('card_prices', [])
+        tcgplayer_price = None
+        if card_prices and len(card_prices) > 0:
+            tcgplayer_price = card_prices[0].get('tcgplayer_price')
+
         return CatalogCardData(
             ygoprodeck_id=item.get('id'),
             name=item.get('name', ''),
@@ -27,7 +32,9 @@ class YGOPRODeckClient(BaseCatalogProvider):
             link_val=item.get('linkval'),
             archetype=item.get('archetype'),
             card_sets=item.get('card_sets', []),
-            image_url=image_url
+            image_url=image_url,
+            card_prices=card_prices,
+            tcgplayer_price=tcgplayer_price
         )
 
     def search_by_name(self, name: str) -> List[CatalogCardData]:

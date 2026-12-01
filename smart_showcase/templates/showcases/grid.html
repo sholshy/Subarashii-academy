@@ -7,10 +7,20 @@
     <!-- Header y Acciones de la Vitrina -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-            <div class="flex items-center gap-2">
-                <a href="{% url 'showcase_list' %}" class="text-xs text-slate-400 hover:text-slate-200">&larr; Todas las vitrinas</a>
+            <div class="flex items-center gap-2 flex-wrap">
+                <a href="{% url 'showcase_list' %}?all=1" class="text-xs text-slate-400 hover:text-slate-200 transition-colors">&larr; Todas las vitrinas</a>
                 <span class="text-xs text-slate-600">•</span>
                 <span class="font-mono text-xs font-black text-amber-400">{{ showcase.code }}</span>
+                {% if all_showcases and all_showcases|length > 1 %}
+                    <span class="text-xs text-slate-600">•</span>
+                    <select onchange="if(this.value) window.location.href=this.value;" class="bg-slate-950 border border-slate-700 text-slate-300 text-xs rounded-lg px-2 py-0.5 focus:border-amber-500 focus:outline-none">
+                        {% for sc in all_showcases %}
+                            <option value="{% url 'showcase_grid' sc.id %}" {% if sc.id == showcase.id %}selected{% endif %}>
+                                {{ sc.code }} - {{ sc.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                {% endif %}
             </div>
             <h1 class="text-2xl font-black text-slate-100 mt-1">{{ showcase.name }}</h1>
             <p class="text-xs text-slate-400 mt-0.5">
@@ -29,9 +39,14 @@
             <a href="{% url 'showcase_edit' showcase.id %}" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 shadow-sm">
                 <span>✏️</span> Editar Vitrina
             </a>
-            <a href="{% url 'download_showcase_sheet' showcase.id %}" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 shadow-sm">
-                <span>📄</span> Descargar Lámina A4 de QRs
-            </a>
+            <div class="flex items-center gap-1.5">
+                <a href="{% url 'download_showcase_sheet' showcase.id %}?format=pdf" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 shadow-sm" title="Descargar PDF en tamaño A4 listo para imprimir y recortar">
+                    <span>📄</span> Imprimir Lámina A4 (PDF)
+                </a>
+                <a href="{% url 'download_showcase_sheet' showcase.id %}?format=png" class="px-3 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1 shadow-sm" title="Descargar imagen PNG de alta resolución (300 DPI)">
+                    <span>🖼️</span> PNG
+                </a>
+            </div>
         </div>
     </div>
 

@@ -2,10 +2,21 @@ from decimal import Decimal
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.utils import timezone
+from django.conf import settings
 from django.db.models import Sum, Count, Q
 from apps.catalog.models import CardPrint
 from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.inventory.services import InventoryService
+
+def _get_request_user(request):
+    if request.user.is_authenticated:
+        return request.user
+    if getattr(settings, 'DEBUG', False):
+        from apps.accounts.models import CustomUser
+        return CustomUser.objects.filter(is_superuser=True).first()
+    return None
 
 @login_required
 def inventory_list_view(request):
@@ -133,3 +144,34 @@ def inventory_update_status_view(request, item_id):
         return redirect('inventory_detail', item_id=item.id)
 
     return redirect('inventory_list')
+
+@login_required
+def inventory_delete_view(request, item_id):
+    """Elimina por completo un ejemplar físico del inventario y desasigna slots/trazabilidad."""
+    item = get_object_or_404(InventoryItem.objects.select_related('print__card'), id=item_id)
+    user = _get_request_user(request) or request.user
+
+    if request.method == 'POST':
+        sku = item.sku
+        card_name = item.print.card.name
+        print_code = item.print.print_code
+
+        with transaction.atomic():
+            # 1. Liberar y desasignar cualquier slot de vitrina
+            from apps.showcases.models import SlotAssignment
+            SlotAssignment.objects.filter(item=item).delete()
+
+            # 2. Eliminar reservas activas asociadas si existieran
+            from apps.sales.models import InventoryReservation
+            InventoryReservation.objects.filter(item=item).delete()
+
+            # 3. Eliminar movimientos de inventario (trazabilidad)
+            item.movements.all().delete()
+
+            # 4. Eliminar el ítem físico por completo
+            item.delete()
+
+        messages.success(request, f"La carta '{card_name}' ({print_code} • {sku}) fue eliminada por completo del inventario.")
+        return redirect('inventory_list')
+
+    return render(request, 'inventory/confirm_delete.html', {'item': item})

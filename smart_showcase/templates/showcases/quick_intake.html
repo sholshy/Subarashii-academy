@@ -491,7 +491,8 @@ searchInput.addEventListener('input', function() {
     if (q.length >= 2) {
         searchDebounceTimer = setTimeout(executeSearch, 350);
     } else {
-        document.getElementById('searchResultsDropdown').classList.add('hidden');
+        window.currentSelectedCard = card;
+    document.getElementById('searchResultsDropdown').classList.add('hidden');
     }
 });
 
@@ -568,6 +569,7 @@ function selectCardFromSearch(index) {
     const card = currentSearchResults[index];
     if (!card) return;
 
+    window.currentSelectedCard = card;
     document.getElementById('searchResultsDropdown').classList.add('hidden');
 
     // Llenar datos de la carta
@@ -618,7 +620,7 @@ function populateVariantSelect(sets) {
     sets.forEach((s, idx) => {
         const opt = document.createElement('option');
         opt.value = idx;
-        const priceText = s.set_price ? ` • $${s.set_price} USD` : '';
+        const priceText = s.set_price ? ` • TCGPlayer: $${s.set_price} USD` : '';
         opt.textContent = `[${s.set_code}] ${s.set_name} - ${s.set_rarity}${priceText}`;
         opt.dataset.code = s.set_code || '';
         opt.dataset.name = s.set_name || '';
@@ -659,9 +661,11 @@ function onVariantSelected(index) {
         langSelect.value = 'EN';
     }
 
-    // Actualizar precio de referencia USD
+    // Actualizar precio de referencia USD desde TCGPlayer (variante o global)
     if (price && parseFloat(price) > 0) {
         document.getElementById('refUsdInput').value = parseFloat(price).toFixed(2);
+    } else if (window.currentSelectedCard && window.currentSelectedCard.tcgplayer_price && parseFloat(window.currentSelectedCard.tcgplayer_price) > 0) {
+        document.getElementById('refUsdInput').value = parseFloat(window.currentSelectedCard.tcgplayer_price).toFixed(2);
     }
 
     // Ejecutar cotización automática inmediata

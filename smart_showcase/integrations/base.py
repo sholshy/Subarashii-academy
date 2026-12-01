@@ -19,6 +19,8 @@ class CatalogCardData:
     archetype: Optional[str]
     card_sets: List[Dict[str, Any]]
     image_url: Optional[str]
+    card_prices: Optional[List[Dict[str, Any]]] = None
+    tcgplayer_price: Optional[str] = None
 
 @dataclass
 class PriceData:

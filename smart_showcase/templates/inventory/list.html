@@ -139,9 +139,14 @@
                             {{ item.location|default:"Sin asignar" }}
                         </td>
                         <td class="p-4 text-right">
-                            <a href="{% url 'inventory_detail' item.id %}" class="text-xs font-semibold px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition-colors">
-                                Trazabilidad
-                            </a>
+                            <div class="flex items-center justify-end gap-2">
+                                <a href="{% url 'inventory_detail' item.id %}" class="text-xs font-semibold px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition-colors">
+                                    Trazabilidad
+                                </a>
+                                <a href="{% url 'inventory_delete' item.id %}" title="Eliminar carta por completo" class="text-xs font-bold px-2 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg transition-colors">
+                                    🗑️
+                                </a>
+                            </div>
                         </td>
                     </tr>
                 {% empty %}

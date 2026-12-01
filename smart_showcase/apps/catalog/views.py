@@ -131,6 +131,8 @@ def catalog_api_card_details_view(request, ygoprodeck_id):
                     'level': card_data.level,
                     'image_url': card_data.image_url or '',
                     'card_sets': card_data.card_sets or [],
+                    'tcgplayer_price': card_data.tcgplayer_price or '',
+                    'card_prices': card_data.card_prices or [],
                 }
             })
     except Exception as e:
