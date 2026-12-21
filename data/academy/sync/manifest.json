@@ -1,7 +1,7 @@
 {
-    "current_version": 77,
-    "latest_snapshot": "snapshot_v77.json",
+    "current_version": 84,
+    "latest_snapshot": "snapshot_v84.json",
     "status": "PUBLISHED",
-    "timestamp": "2026-11-22T18:29:18.545641",
-    "checksum": "4580c2471bbf4896e7830b4861070dd2c2cd4a5ac4d64b2a9ecf2c22f3f5f3b5"
+    "timestamp": "2026-12-20T23:57:55.612323",
+    "checksum": "066ec36482375d5c0902e49f43a6fef137fbe28ba7c135c32675c9d90024d694"
 }

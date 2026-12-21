@@ -1021,7 +1021,7 @@ class AcademyUI:
         ctk.CTkLabel(f_league, text="Duración (Cantidad de Domingos):", font=UI_FONT_SMALL, text_color="#94a3b8").pack(anchor="w", pady=(0, 2))
         self.league_duration_var = ctk.StringVar(value="8 Domingos (2 Meses)")
         ctk.CTkOptionMenu(f_league, variable=self.league_duration_var,
-                          values=["4 Domingos (1 Mes)", "8 Domingos (2 Meses)", "6 Domingos (1.5 Meses)"]).pack(fill="x", pady=(0, 10))
+                          values=["4 Domingos (1 Mes)", "6 Domingos (1.5 Meses)", "7 Domingos", "8 Domingos (2 Meses)", "9 Domingos (2 Meses)"]).pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(f_league, text="Carta / Premio Mayor (Ultimate Rare):", font=UI_FONT_SMALL, text_color="#94a3b8").pack(anchor="w", pady=(0, 2))
         self.league_prize_entry = ctk.CTkEntry(f_league, font=UI_FONT)
@@ -1148,7 +1148,10 @@ class AcademyUI:
         if not time_str:
             time_str = "16:00"
         dur_str = self.league_duration_var.get()
-        num_stops = 8 if "8" in dur_str else (4 if "4" in dur_str else 6)
+        try:
+            num_stops = int(dur_str.split()[0])
+        except Exception:
+            num_stops = 8
         prize = self.league_prize_entry.get().strip() or "Carta Ultimate Rare"
         fee_str = self.league_fee_entry.get().strip()
         try:

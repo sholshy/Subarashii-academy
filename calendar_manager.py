@@ -184,12 +184,28 @@ class CalendarManager:
                 SET status = ?, tournament_id = ?
                 WHERE id = ?
             """, (status, tournament_id, scheduled_id))
+            try:
+                cursor.execute("""
+                    UPDATE league_stops
+                    SET status = ?, tournament_id = ?
+                    WHERE scheduled_tournament_id = ?
+                """, (status, tournament_id, scheduled_id))
+            except Exception:
+                pass
         else:
             cursor.execute("""
                 UPDATE scheduled_tournaments
                 SET status = ?
                 WHERE id = ?
             """, (status, scheduled_id))
+            try:
+                cursor.execute("""
+                    UPDATE league_stops
+                    SET status = ?
+                    WHERE scheduled_tournament_id = ?
+                """, (status, scheduled_id))
+            except Exception:
+                pass
 
         if hasattr(cursor, 'connection') and cursor.connection:
             cursor.connection.commit()
@@ -202,19 +218,52 @@ class CalendarManager:
 
     def schedule_league_cycle(self, league_name, format_name, start_date, num_stops=8,
                               prize_title="Carta Ultimate Rare", prize_description="",
-                              entry_fee=3000.0, store_id=None, time="16:00"):
+                              entry_fee=3000.0, store_id=None, time="16:00",
+                              exclude_dates=None, end_date=None, notes_extra=""):
         """
-        Programa de forma automatizada un ciclo completo de Liga (ej. 4 u 8 domingos).
+        Programa de forma automatizada un ciclo completo de Liga (ej. 4, 7 u 8 domingos).
         Crea el registro de la Liga y todos los torneos dominicales correspondientes en el calendario.
+        Soporta fechas excluidas (exclude_dates) y opcionalmente una fecha de término (end_date).
         """
         cursor = self._get_cursor()
         migrate_calendar_and_leagues_schema(cursor)
 
+        if store_id is None:
+            try:
+                cursor.execute("SELECT id FROM stores WHERE is_active = 1 LIMIT 1")
+                s_row = cursor.fetchone()
+                if s_row:
+                    store_id = s_row['id']
+            except Exception:
+                pass
+
         dt_start = parse_date_flexible(start_date) or datetime.now()
+        dt_limit = parse_date_flexible(end_date) if end_date else None
+        excluded_iso = {to_iso_date(d) for d in (exclude_dates or []) if d}
         now_str = datetime.now().isoformat()
 
-        # Calcular fecha fin
-        dt_end = dt_start + timedelta(weeks=num_stops - 1)
+        # Construir la lista de fechas válidas (saltando excluidas)
+        stop_dates = []
+        current_dt = dt_start
+        if dt_limit is not None:
+            while current_dt <= dt_limit:
+                iso_d = current_dt.strftime("%Y-%m-%d")
+                if iso_d not in excluded_iso:
+                    stop_dates.append(current_dt)
+                current_dt += timedelta(weeks=1)
+        else:
+            while len(stop_dates) < num_stops:
+                iso_d = current_dt.strftime("%Y-%m-%d")
+                if iso_d not in excluded_iso:
+                    stop_dates.append(current_dt)
+                current_dt += timedelta(weeks=1)
+
+        actual_num_stops = len(stop_dates)
+        if actual_num_stops == 0:
+            raise ValueError("No quedaron fechas válidas para programar la liga.")
+
+        dt_first = stop_dates[0]
+        dt_end = stop_dates[-1]
 
         cursor.execute("""
             INSERT INTO leagues (
@@ -222,21 +271,23 @@ class CalendarManager:
                 store_id, prize_title, prize_description, points_system, status, created_at
             ) VALUES (?, ?, ?, ?, 'DOMINGOS', ?, ?, ?, ?, 'STANDARD', 'PREPARADA', ?)
         """, (
-            league_name.strip(), format_name.strip(), dt_start.strftime("%Y-%m-%d"),
-            dt_end.strftime("%Y-%m-%d"), num_stops, store_id, prize_title.strip(),
+            league_name.strip(), format_name.strip(), dt_first.strftime("%Y-%m-%d"),
+            dt_end.strftime("%Y-%m-%d"), actual_num_stops, store_id, prize_title.strip(),
             prize_description.strip() if prize_description else f"Premio al Campeón: {prize_title}",
             now_str
         ))
         league_id = cursor.lastrowid
 
         time_clean = time.strip() if (time and str(time).strip()) else "16:00"
+        extra_clean = notes_extra.strip() if notes_extra else ""
 
-        # Generar las paradas dominicales (1 parada por semana)
+        # Generar las paradas dominicales
         created_stops = []
-        for stop_idx in range(1, num_stops + 1):
-            stop_date = dt_start + timedelta(weeks=stop_idx - 1)
+        for stop_idx, stop_date in enumerate(stop_dates, start=1):
             stop_date_iso = stop_date.strftime("%Y-%m-%d")
             stop_title = f"{league_name} - Fecha #{stop_idx}"
+            base_note = f"Parada oficial #{stop_idx} de {actual_num_stops} de la {league_name}"
+            full_note = f"{base_note} | {extra_clean}" if extra_clean else base_note
 
             cursor.execute("""
                 INSERT INTO scheduled_tournaments (
@@ -246,7 +297,7 @@ class CalendarManager:
             """, (
                 stop_title, format_name.strip(), stop_date_iso, time_clean, store_id,
                 float(entry_fee or 0.0), f"Puntos de Liga + Pozo para {prize_title}",
-                f"Parada oficial #{stop_idx} de {num_stops} de la {league_name}",
+                full_note,
                 league_id, now_str
             ))
             sched_id = cursor.lastrowid
@@ -271,6 +322,6 @@ class CalendarManager:
             "league_id": league_id,
             "name": league_name,
             "format": format_name,
-            "total_stops": num_stops,
+            "total_stops": actual_num_stops,
             "stops": created_stops
         }

@@ -2,13 +2,14 @@ import math
 import random
 
 class Player:
-    def __init__(self, name, konami_id, phone="", email="", paid=False, invited=False):
+    def __init__(self, name, konami_id, phone="", email="", paid=False, invited=False, checked_in_at=None):
         self.name = name
         self.konami_id = konami_id
         self.phone = phone
         self.email = email
         self.paid = paid
         self.invited = invited
+        self.checked_in_at = checked_in_at
         self.points = 0
         self.matches_played = 0
         self.opponents = []
@@ -146,6 +147,7 @@ class TournamentManager:
                     "email": p.email,
                     "paid": getattr(p, "paid", False),
                     "invited": getattr(p, "invited", False),
+                    "checked_in_at": getattr(p, "checked_in_at", None),
                     "points": p.points,
                     "matches_played": p.matches_played,
                     "opponents": [player_indexes[o] for o in p.opponents if o in player_indexes],
@@ -194,6 +196,7 @@ class TournamentManager:
                 player_data.get("email", ""),
                 player_data.get("paid", False),
                 player_data.get("invited", False),
+                player_data.get("checked_in_at", None),
             )
             player.points = player_data.get("points", 0)
             player.matches_played = player_data.get("matches_played", 0)

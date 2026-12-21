@@ -494,17 +494,21 @@ def hall_of_fame():
 # =========================================================================
 # SALAS DE TORNEO INTERACTIVAS (CHECK-IN QR, LOBBY Y PAREOS EN VIVO)
 # =========================================================================
-@app.route('/unirse')
-@app.route('/unirse/<room_code>')
+@app.route('/unirse', strict_slashes=False)
+@app.route('/unirse/<room_code>', strict_slashes=False)
 def join_tournament_room(room_code=None):
     from tournament_room_manager import TournamentRoomManager
     trm = TournamentRoomManager()
     
-    if not room_code:
+    requested_code = room_code.strip().lstrip('#').upper() if room_code else None
+    active_room = None
+    if not requested_code:
         active_room = trm.get_latest_active_room()
         room = active_room if active_room else None
     else:
-        room = trm.get_room_by_code(room_code)
+        room = trm.get_room_by_code(requested_code)
+        if not room:
+            active_room = trm.get_latest_active_room()
 
     enrollment_info = {
         "status": "OPEN",
@@ -589,10 +593,16 @@ def join_tournament_room(room_code=None):
                 "message": ""
             })
 
-    return render_template('join.html', room=room, enrollment=enrollment_info)
+    return render_template(
+        'join.html',
+        room=room,
+        enrollment=enrollment_info,
+        requested_code=requested_code,
+        active_room=active_room
+    )
 
-@app.route('/sala/<room_code>')
-@app.route('/live/<room_code>')
+@app.route('/sala/<room_code>', strict_slashes=False)
+@app.route('/live/<room_code>', strict_slashes=False)
 def view_tournament_room(room_code):
     from tournament_room_manager import TournamentRoomManager
     trm = TournamentRoomManager()

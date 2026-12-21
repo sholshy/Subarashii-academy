@@ -323,7 +323,35 @@ def api_tournament_export_league():
         date_val = datetime.now().strftime("%d-%m-%y")
         standings = manager.get_standings()
         ranks = {player: rank for rank, player in manager.get_ranked_standings()}
-        
+
+        from calendar_manager import CalendarManager
+        from tournament_room_manager import TournamentRoomManager
+        from utils import is_checkin_punctual, normalize_player_name, PUNCTUALITY_TOLERANCE_MINUTES
+
+        cm = CalendarManager()
+        sched_event = None
+        for c in cm.get_tournaments_for_date(date_val):
+            if (c.get('format_name') or '').strip().upper() == (manager.format_name or '').strip().upper():
+                sched_event = c
+                break
+
+        by_kid, by_name = {}, {}
+        if sched_event and sched_event.get('id'):
+            for r in TournamentRoomManager().get_room_players_by_scheduled_id(sched_event['id']):
+                ts = r.get('checked_in_at')
+                if not ts:
+                    continue
+                kid = (r.get('konami_id') or '').strip()
+                if kid and (kid not in by_kid or str(ts) < str(by_kid[kid])):
+                    by_kid[kid] = ts
+                for nm in (r.get('player_name'), r.get('nickname')):
+                    nk = normalize_player_name(nm or '')
+                    if nk and (nk not in by_name or str(ts) < str(by_name[nk])):
+                        by_name[nk] = ts
+
+        sched_date = (sched_event.get('date') if sched_event else None) or date_val
+        sched_time = sched_event.get('time') if sched_event else None
+
         results = []
         for p in standings:
             rank = ranks.get(p, 0)
@@ -333,15 +361,35 @@ def api_tournament_export_league():
             elif rank <= 4:
                 placement_points = 5
 
+            chk_candidates = []
+            if getattr(p, 'checked_in_at', None):
+                chk_candidates.append(p.checked_in_at)
+            p_kid = (getattr(p, 'konami_id', '') or '').strip()
+            if p_kid and p_kid in by_kid:
+                chk_candidates.append(by_kid[p_kid])
+            p_norm = normalize_player_name(p.name)
+            if p_norm and p_norm in by_name:
+                chk_candidates.append(by_name[p_norm])
+
+            earliest_chk = min(chk_candidates) if chk_candidates else None
+            is_punctual = bool(
+                sched_time and earliest_chk and is_checkin_punctual(
+                    earliest_chk, sched_date, sched_time, tolerance_minutes=PUNCTUALITY_TOLERANCE_MINUTES
+                )
+            )
+
             results.append({
                 "name": p.name,
                 "match_pts": p.points,
                 "placement_points": placement_points,
+                "punctual": is_punctual,
                 "phone": getattr(p, 'phone', ''),
                 "email": getattr(p, 'email', '')
             })
-            
-        lm.export_tournament_results(date_val, results, profit=getattr(manager, 'tournament_profit', 0.0))
+
+        real_tid = lm.export_tournament_results(date_val, results, profit=getattr(manager, 'tournament_profit', 0.0))
+        if sched_event and sched_event.get('id'):
+            cm.update_scheduled_status(sched_event['id'], 'FINALIZADO', tournament_id=real_tid)
         
         ui_state['exported_to_league'] = True
         save_tournament_manager(manager, ui_state)
@@ -588,13 +636,13 @@ def leagues_export():
     
     si = StringIO()
     writer = csv.writer(si)
-    writer.writerow(['Posicion', 'Jugador', 'Mazo', 'Puntos Torneo', 'Asistencia', 'Misiones', 'Bingo', 'Total', 'Fecha Exportacion', 'Formato'])
+    writer.writerow(['Posicion', 'Jugador', 'Mazo', 'Puntos Torneo', 'Asistencia', 'Puntualidad', 'Misiones', 'Bingo', 'Total', 'Fecha Exportacion', 'Formato'])
     
     for rank, p in standings:
-        m, a, miss, bingo = p.get_points_composition()
+        m, a, miss, bingo, punct = p.get_points_composition()
         writer.writerow([
             rank, p.name, p.deck_name,
-            m, a, miss, bingo,
+            m, a, punct, miss, bingo,
             p.get_total_points(),
             datetime.now().strftime("%Y-%m-%d"),
             format_name

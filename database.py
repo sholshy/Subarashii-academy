@@ -98,6 +98,7 @@ def init_db():
             match_points INTEGER DEFAULT 0,
             placement_points INTEGER DEFAULT 0,
             attendance BOOLEAN DEFAULT 1,
+            punctual BOOLEAN DEFAULT 0,
             bingo_grid TEXT,
             FOREIGN KEY(tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
             FOREIGN KEY(league_profile_id) REFERENCES league_profiles(id) ON DELETE CASCADE,
@@ -403,6 +404,11 @@ def migrate_calendar_and_leagues_schema(cursor):
 
     try:
         cursor.execute("ALTER TABLE players ADD COLUMN nickname TEXT")
+    except Exception:
+        pass
+
+    try:
+        _add_column_if_missing(cursor, "tournament_results", "punctual", "BOOLEAN DEFAULT 0")
     except Exception:
         pass
 

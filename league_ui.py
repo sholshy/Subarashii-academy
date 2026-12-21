@@ -106,10 +106,10 @@ class LeagueUI(ctk.CTkFrame):
 
         ctk.CTkLabel(right_frame, text="Jugadores Inscritos", font=UI_FONT, text_color="#60a5fa").pack(pady=(10, 10))
 
-        cols = ("Rank", "Name", "Deck", "Signature", "Total Pts", "Matches", "Attendance")
+        cols = ("Rank", "Name", "Deck", "Signature", "Total Pts", "Matches", "Attendance", "Punctuality")
         self.players_tree = ttk.Treeview(right_frame, columns=cols, show="headings", height=15)
         for c in cols:
-            self.players_tree.heading(c, text=c)
+            self.players_tree.heading(c, text="Puntualidad" if c == "Punctuality" else c)
         self.players_tree.pack(fill="both", expand=True)
         self.players_tree.bind("<<TreeviewSelect>>", self.on_player_select)
         
@@ -182,8 +182,8 @@ class LeagueUI(ctk.CTkFrame):
         for row in self.players_tree.get_children():
             self.players_tree.delete(row)
         for rank, p in self.manager.get_ranked_standings():
-            m, a, _, _ = p.get_points_composition()
-            self.players_tree.insert("", "end", values=(f"#{rank}", p.name, p.deck_name, p.signature_card, p.get_total_points(), m, a))
+            m, a, _, _, punct = p.get_points_composition()
+            self.players_tree.insert("", "end", values=(f"#{rank}", p.name, p.deck_name, p.signature_card, p.get_total_points(), m, a, punct))
         self.refresh_matches_combo()
 
     def setup_matches_tab(self):
@@ -246,8 +246,10 @@ class LeagueUI(ctk.CTkFrame):
                 week_num = t_id_to_week.get(t_id, idx + 1)
                 
                 placement_pts = week.get("placement_points", 0)
-                total_pts = placement_pts + (5 if week.get("attendance") else 0)
-                tournaments.append(f"Semana {week_num} - {date} - {total_pts} pts")
+                punct_pts = 1 if week.get("punctual") else 0
+                total_pts = placement_pts + (5 if week.get("attendance") else 0) + punct_pts
+                punct_tag = " [Puntual +1]" if punct_pts else ""
+                tournaments.append(f"Semana {week_num} - {date} - {total_pts} pts{punct_tag}")
 
             if tournaments:
                 self.week_cb.configure(values=tournaments)
@@ -318,11 +320,13 @@ class LeagueUI(ctk.CTkFrame):
         btns_frame.pack(pady=10)
 
         self.include_missions_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(btns_frame, text="Incluir Puntos de Misiones", variable=self.include_missions_var, font=UI_FONT).pack(side="left", padx=(0, 20))
+        ctk.CTkCheckBox(btns_frame, text="Incluir Misiones", variable=self.include_missions_var, font=UI_FONT).pack(side="left", padx=(0, 14))
         self.include_attendance_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(btns_frame, text="Incluir Puntos de Asistencia", variable=self.include_attendance_var, font=UI_FONT).pack(side="left", padx=(0, 20))
-        ctk.CTkButton(btns_frame, text="Generar Preview Top 8", command=self.export_top8, font=UI_FONT).pack(side="left", padx=10)
-        ctk.CTkButton(btns_frame, text="Generar Preview Tendencia", command=self.export_trend, font=UI_FONT).pack(side="left", padx=10)
+        ctk.CTkCheckBox(btns_frame, text="Incluir Asistencia", variable=self.include_attendance_var, font=UI_FONT).pack(side="left", padx=(0, 14))
+        self.include_punctuality_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(btns_frame, text="Incluir Puntualidad", variable=self.include_punctuality_var, font=UI_FONT).pack(side="left", padx=(0, 14))
+        ctk.CTkButton(btns_frame, text="Generar Preview Top 8", command=self.export_top8, font=UI_FONT).pack(side="left", padx=8)
+        ctk.CTkButton(btns_frame, text="Generar Preview Tendencia", command=self.export_trend, font=UI_FONT).pack(side="left", padx=8)
 
         self.status_lbl = ctk.CTkLabel(frame, text="", text_color="#94a3b8", font=UI_FONT_SMALL)
         self.status_lbl.pack(pady=5)
@@ -376,12 +380,17 @@ class LeagueUI(ctk.CTkFrame):
         # Reload before exporting to ensure latest scores
         date_str = datetime.now().strftime('%d%m%y')
         fmt_str = self.manager.current_format.lower().replace(' ', '_')
-        suffix = "" if self.include_attendance_var.get() else "_sin_asistencia"
+        suffix = ""
+        if not self.include_attendance_var.get():
+            suffix += "_sin_asistencia"
+        if not self.include_punctuality_var.get():
+            suffix += "_sin_puntualidad"
         self.run_graphic_task(
             lambda: generate_top8_standings(
                 self.manager,
                 include_missions=self.include_missions_var.get(),
-                include_attendance=self.include_attendance_var.get()
+                include_attendance=self.include_attendance_var.get(),
+                include_punctuality=self.include_punctuality_var.get()
             ),
             f"{fmt_str}_top8{suffix}_{date_str}"
         )
@@ -389,12 +398,17 @@ class LeagueUI(ctk.CTkFrame):
     def export_trend(self):
         date_str = datetime.now().strftime('%d%m%y')
         fmt_str = self.manager.current_format.lower().replace(' ', '_')
-        suffix = "" if self.include_attendance_var.get() else "_sin_asistencia"
+        suffix = ""
+        if not self.include_attendance_var.get():
+            suffix += "_sin_asistencia"
+        if not self.include_punctuality_var.get():
+            suffix += "_sin_puntualidad"
         self.run_graphic_task(
             lambda: generate_trend_chart(
                 self.manager,
                 include_missions=self.include_missions_var.get(),
-                include_attendance=self.include_attendance_var.get()
+                include_attendance=self.include_attendance_var.get(),
+                include_punctuality=self.include_punctuality_var.get()
             ),
             f"{fmt_str}_trend{suffix}_{date_str}"
         )

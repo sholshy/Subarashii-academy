@@ -322,6 +322,12 @@ class TournamentRoomManager:
         conn = get_connection()
         return conn.cursor()
 
+    @staticmethod
+    def _normalize_code(room_code):
+        if not room_code:
+            return ""
+        return str(room_code).strip().lstrip('#').upper()
+
     def _generate_room_code(self, length=4):
         """Genera un código PIN corto y fácil de tipear (4 dígitos o letras)."""
         chars = string.digits
@@ -335,6 +341,8 @@ class TournamentRoomManager:
         migrate_rooms_schema(cursor)
 
         now_str = get_utc_now_iso()
+        clean_title = (title or "Torneo").strip()
+        clean_format = (format_name or "EDISON").strip()
 
         # Si ya existe una sala activa para este scheduled_id
         if scheduled_id:
@@ -347,20 +355,25 @@ class TournamentRoomManager:
             if row:
                 return dict(row)
 
-        # Si se proporcionó un código específico, recuperar si ya existe
-        code = room_code.upper().strip() if room_code else None
+        # Si se proporcionó un código específico, recuperar si ya existe usando el mismo cursor
+        code = self._normalize_code(room_code) if room_code else None
         if code:
-            existing = self.get_room_by_code(code)
-            if existing:
-                if (format_name and existing.get('format_name') != format_name.strip()) or (title and existing.get('title') != title.strip()):
+            cursor.execute("SELECT * FROM tournament_rooms WHERE UPPER(room_code) = ?", (code,))
+            existing_row = cursor.fetchone()
+            if existing_row:
+                existing = dict(existing_row)
+                if (clean_format and existing.get('format_name') != clean_format) or (clean_title and existing.get('title') != clean_title):
                     cursor.execute("""
                         UPDATE tournament_rooms 
                         SET format_name = ?, title = ?, updated_at = ? 
                         WHERE UPPER(room_code) = ?
-                    """, (format_name.strip(), title.strip(), now_str, code))
+                    """, (clean_format, clean_title, now_str, code))
                     if hasattr(cursor, 'connection') and cursor.connection:
                         cursor.connection.commit()
-                    existing = self.get_room_by_code(code)
+                    cursor.execute("SELECT * FROM tournament_rooms WHERE UPPER(room_code) = ?", (code,))
+                    refreshed = cursor.fetchone()
+                    if refreshed:
+                        existing = dict(refreshed)
                 return existing
 
         if not code:
@@ -374,23 +387,26 @@ class TournamentRoomManager:
                 code = str(random.randint(1000, 9999))
 
         cursor.execute("""
-            INSERT INTO tournament_rooms (
+            INSERT OR IGNORE INTO tournament_rooms (
                 room_code, title, format_name, scheduled_tournament_id, status,
                 current_round, live_data_json, created_at, updated_at
             ) VALUES (?, ?, ?, ?, 'LOBBY', 0, '{}', ?, ?)
-        """, (code, title.strip(), format_name.strip(), scheduled_id, now_str, now_str))
+        """, (code, clean_title, clean_format, scheduled_id, now_str, now_str))
 
         if hasattr(cursor, 'connection') and cursor.connection:
             cursor.connection.commit()
 
-        return self.get_room_by_code(code)
+        cursor.execute("SELECT * FROM tournament_rooms WHERE UPPER(room_code) = ?", (code,))
+        created_row = cursor.fetchone()
+        return dict(created_row) if created_row else None
 
     def get_room_by_code(self, room_code):
-        if not room_code:
+        clean_code = self._normalize_code(room_code)
+        if not clean_code:
             return None
         cursor = self._get_cursor()
         migrate_rooms_schema(cursor)
-        cursor.execute("SELECT * FROM tournament_rooms WHERE UPPER(room_code) = UPPER(?)", (room_code.strip(),))
+        cursor.execute("SELECT * FROM tournament_rooms WHERE UPPER(room_code) = ?", (clean_code,))
         row = cursor.fetchone()
         return dict(row) if row else None
 
@@ -406,7 +422,21 @@ class TournamentRoomManager:
         row = cursor.fetchone()
         return dict(row) if row else None
 
+    def get_active_rooms(self):
+        """Retorna todas las salas activas (LOBBY o RUNNING) ordenadas de más reciente a más antigua."""
+        cursor = self._get_cursor()
+        migrate_rooms_schema(cursor)
+        cursor.execute("""
+            SELECT * FROM tournament_rooms 
+            WHERE status IN ('LOBBY', 'RUNNING')
+            ORDER BY id DESC
+        """)
+        return [dict(r) for r in cursor.fetchall()]
+
     def update_room_status(self, room_code, status, current_round=None, live_data_json=None, format_name=None, title=None):
+        clean_code = self._normalize_code(room_code)
+        if not clean_code:
+            return
         cursor = self._get_cursor()
         migrate_rooms_schema(cursor)
         now_str = get_utc_now_iso()
@@ -430,7 +460,7 @@ class TournamentRoomManager:
             fields.append("live_data_json = ?")
             params.append(live_data_json if isinstance(live_data_json, str) else json.dumps(live_data_json))
 
-        params.append(room_code.upper().strip())
+        params.append(clean_code)
 
         query = f"UPDATE tournament_rooms SET {', '.join(fields)} WHERE UPPER(room_code) = ?"
         cursor.execute(query, params)
@@ -438,7 +468,7 @@ class TournamentRoomManager:
         if hasattr(cursor, 'connection') and cursor.connection:
             cursor.connection.commit()
 
-    def register_player(self, room_code, player_name, konami_id="", deck_archetype="", session_token=None, nickname=""):
+    def register_player(self, room_code, player_name, konami_id="", deck_archetype="", session_token=None, nickname="", checked_in_at=None):
         """
         Registra a un jugador en la sala mediante su teléfono celular.
         """
@@ -465,6 +495,13 @@ class TournamentRoomManager:
         if existing_token:
             # Si el token coincide y el nombre es el mismo, es reconexión legítima del mismo usuario
             if existing_token['player_name'].strip().lower() == clean_name.lower():
+                if checked_in_at and (not existing_token['checked_in_at'] or str(checked_in_at) < str(existing_token['checked_in_at'])):
+                    try:
+                        cursor.execute("UPDATE room_checkins SET checked_in_at = ? WHERE id = ?", (checked_in_at, existing_token['id']))
+                        if hasattr(cursor, 'connection') and cursor.connection:
+                            cursor.connection.commit()
+                    except Exception:
+                        pass
                 return True, {
                     "message": "Ya estás inscrito en este torneo.",
                     "session_token": token,
@@ -485,13 +522,17 @@ class TournamentRoomManager:
             # Si el jugador ya fue inscrito (por el organizador o desde otro navegador/WhatsApp):
             # Vinculamos este nuevo dispositivo a su registro existente en lugar de bloquearlo
             try:
+                best_checkin = existing_name['checked_in_at']
+                if checked_in_at and (not best_checkin or str(checked_in_at) < str(best_checkin)):
+                    best_checkin = checked_in_at
                 cursor.execute("""
                     UPDATE room_checkins 
                     SET session_token = ?,
                         nickname = COALESCE(?, nickname),
-                        konami_id = COALESCE(?, konami_id)
+                        konami_id = COALESCE(?, konami_id),
+                        checked_in_at = COALESCE(?, checked_in_at)
                     WHERE id = ?
-                """, (token, clean_nick or None, kid or None, existing_name['id']))
+                """, (token, clean_nick or None, kid or None, best_checkin, existing_name['id']))
                 if hasattr(cursor, 'connection') and cursor.connection:
                     cursor.connection.commit()
             except Exception:
@@ -545,7 +586,7 @@ class TournamentRoomManager:
             except Exception:
                 pass
 
-        now_str = get_utc_now_iso()
+        now_str = str(checked_in_at).strip() if checked_in_at else get_utc_now_iso()
         try:
             cursor.execute("""
                 INSERT INTO room_checkins (
@@ -584,6 +625,21 @@ class TournamentRoomManager:
             WHERE room_id = ? AND status = 'CONFIRMED'
             ORDER BY id ASC
         """, (room['id'],))
+        return [dict(r) for r in cursor.fetchall()]
+
+    def get_room_players_by_scheduled_id(self, scheduled_id):
+        """Retorna los check-ins confirmados de la sala asociada a un torneo programado."""
+        if not scheduled_id:
+            return []
+        cursor = self._get_cursor()
+        migrate_rooms_schema(cursor)
+        cursor.execute("""
+            SELECT rc.*
+            FROM room_checkins rc
+            JOIN tournament_rooms tr ON tr.id = rc.room_id
+            WHERE tr.scheduled_tournament_id = ? AND rc.status = 'CONFIRMED'
+            ORDER BY rc.checked_in_at ASC, rc.id ASC
+        """, (scheduled_id,))
         return [dict(r) for r in cursor.fetchall()]
 
     def search_academy_players(self, query):

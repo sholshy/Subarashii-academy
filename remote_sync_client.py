@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import requests
 from typing import Dict, Any, Optional, Tuple
 
@@ -19,7 +20,8 @@ class RemoteSyncClient:
         self.remote_url = "https://subarashii-academy.onrender.com"
         self.api_key = "subarashii_secret_organizer_key_2026"
         self.enabled = True
-        self.timeout = 8  # segundos
+        self.timeout = 15  # segundos (mayor margen para latencia de hosting)
+        self.cold_start_timeout = 35  # segundos para despertar Render Free Tier
         
         self.load_config()
 
@@ -64,7 +66,7 @@ class RemoteSyncClient:
             return False, "Debes ingresar una URL de servidor válida."
         try:
             url = f"{self.remote_url}/api/organizer/ping"
-            resp = requests.get(url, headers=self._get_headers(), timeout=self.timeout)
+            resp = requests.get(url, headers=self._get_headers(), timeout=self.cold_start_timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 msg = data.get("message", "Conexión autorizada y activa.")
@@ -82,31 +84,45 @@ class RemoteSyncClient:
         except Exception as e:
             return False, f"Error de conexión: {str(e)}"
 
-    def sync_room_state(self, room_code: str, title: str, current_round: int, pairings: list, standings: list, timer_info: dict, status: str = "LOBBY", format_name: str = "", round_history: Optional[list] = None, is_dummy: bool = False) -> Tuple[bool, str]:
-        """Envía el estado actual del torneo y sus rondas al servidor cloud."""
+    def sync_room_state(self, room_code: str, title: str, current_round: int, pairings: list, standings: list, timer_info: dict, status: str = "LOBBY", format_name: str = "", round_history: Optional[list] = None, is_dummy: bool = False, max_retries: int = 3) -> Tuple[bool, str]:
+        """Envía el estado actual del torneo y sus rondas al servidor cloud con reintentos para cold start."""
         if not self.enabled:
             return False, "Sincronización remota desactivada."
-        try:
-            url = f"{self.remote_url}/api/organizer/sync"
-            payload = {
-                "type": "room_sync",
-                "room_code": room_code,
-                "title": title,
-                "format_name": format_name,
-                "current_round": current_round,
-                "status": status,
-                "pairings": pairings,
-                "standings": standings,
-                "timer": timer_info,
-                "round_history": round_history or [],
-                "is_dummy": bool(is_dummy)
-            }
-            resp = requests.post(url, json=payload, headers=self._get_headers(), timeout=self.timeout)
-            if resp.status_code == 200:
-                return True, "Sala sincronizada en la nube con éxito."
-            return False, f"Fallo al sincronizar: {resp.status_code} {resp.text[:100]}"
-        except Exception as e:
-            return False, f"Error de red al sincronizar sala: {str(e)}"
+        url = f"{self.remote_url}/api/organizer/sync"
+        payload = {
+            "type": "room_sync",
+            "room_code": str(room_code).strip().lstrip("#"),
+            "title": title,
+            "format_name": format_name,
+            "current_round": current_round,
+            "status": status,
+            "pairings": pairings,
+            "standings": standings,
+            "timer": timer_info,
+            "round_history": round_history or [],
+            "is_dummy": bool(is_dummy)
+        }
+        last_err = "Error desconocido al sincronizar sala."
+        attempts = max(1, int(max_retries))
+        for attempt in range(attempts):
+            req_timeout = self.timeout if attempt == 0 else self.cold_start_timeout
+            try:
+                resp = requests.post(url, json=payload, headers=self._get_headers(), timeout=req_timeout)
+                if resp.status_code == 200:
+                    return True, "Sala sincronizada en la nube con éxito."
+                if resp.status_code in (502, 503, 504) and attempt < attempts - 1:
+                    last_err = f"Servidor iniciando ({resp.status_code}). Reintentando..."
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                return False, f"Fallo al sincronizar: {resp.status_code} {resp.text[:120]}"
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                last_err = f"Error de red/timeout al sincronizar sala: {str(e)}"
+                if attempt < attempts - 1:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+            except Exception as e:
+                return False, f"Error de red al sincronizar sala: {str(e)}"
+        return False, last_err
 
 
     def fetch_room_events(self, room_code: str) -> Tuple[bool, Dict[str, Any]]:
@@ -114,12 +130,15 @@ class RemoteSyncClient:
         if not self.enabled or not room_code:
             return False, {}
         try:
-            url = f"{self.remote_url}/api/organizer/events/{room_code}"
+            clean_code = str(room_code).strip().lstrip("#")
+            url = f"{self.remote_url}/api/organizer/events/{clean_code}"
             resp = requests.get(url, headers=self._get_headers(), timeout=self.timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 return True, data
-            return False, {}
+            if resp.status_code == 404:
+                return False, {"not_found": True, "status_code": 404}
+            return False, {"status_code": resp.status_code}
         except Exception:
             return False, {}
 
@@ -135,7 +154,7 @@ class RemoteSyncClient:
             }
             if filename:
                 payload["filename"] = filename
-            resp = requests.post(url, json=payload, headers=self._get_headers(), timeout=12)
+            resp = requests.post(url, json=payload, headers=self._get_headers(), timeout=self.cold_start_timeout)
             if resp.status_code == 200:
                 return True, "Snapshot general publicado en hosting con éxito."
             return False, f"Fallo al subir snapshot: {resp.status_code} {resp.text[:100]}"

@@ -202,6 +202,8 @@ class TournamentUI(ctk.CTkFrame):
             self.is_dummy_tournament = payload.get("is_dummy_tournament", False)
             if payload.get("active_room_code"):
                 self.active_room_code = payload.get("active_room_code")
+            if payload.get("current_scheduled_id") is not None:
+                self.current_scheduled_id = payload.get("current_scheduled_id")
             return True
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo recuperar el torneo temporal:\n{e}")
@@ -221,6 +223,7 @@ class TournamentUI(ctk.CTkFrame):
             "manager": self.manager.to_dict(),
             "is_dummy_tournament": getattr(self, 'is_dummy_tournament', False),
             "active_room_code": getattr(self, 'active_room_code', None),
+            "current_scheduled_id": getattr(self, 'current_scheduled_id', None),
             "ui": {
                 "time_left": self.time_left,
                 "round_minutes": getattr(self, "round_minutes", 50),
@@ -250,20 +253,58 @@ class TournamentUI(ctk.CTkFrame):
         except OSError as e:
             print("Error clearing tournament autosave:", e)
 
-    def sync_active_room(self, status: str = None):
-        if getattr(self, 'active_room_code', None):
+    def _trigger_cloud_room_resync(self, reason: str = "404", on_complete=None):
+        """Re-sincroniza automáticamente la sala con el hosting si Render la perdió (404 / reinicio / cold start)."""
+        import time as _t
+        now = _t.monotonic()
+        last = getattr(self, '_last_cloud_resync_ts', 0.0)
+        if now - last < 15.0:
+            return
+        self._last_cloud_resync_ts = now
+        print(f"[TournamentUI] Sala {getattr(self, 'active_room_code', None)} no encontrada en la nube ({reason}). Re-sincronizando...")
+        self.sync_active_room(on_complete=on_complete)
+
+    def sync_active_room(self, status: str = None, on_complete=None):
+        room_code = getattr(self, 'active_room_code', None)
+        if room_code:
             try:
                 from tournament_room_manager import TournamentRoomManager
                 time_val = getattr(self, 'time_left', None)
                 running_val = getattr(self, 'timer_running', False)
                 TournamentRoomManager().sync_tournament_to_room(
-                    self.active_room_code, self.manager, time_left=time_val, timer_running=running_val
+                    room_code, self.manager, time_left=time_val, timer_running=running_val
                 )
             except Exception as e:
                 print("[TournamentUI] Error syncing to local room:", e)
 
             # Sincronización con hosting remoto si está activada
             if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
+                # Capturar variables de Tkinter en el hilo principal (thread-safe)
+                try:
+                    date_str = self.date_var.get() if hasattr(self, 'date_var') else datetime.now().strftime("%d-%m-%y")
+                except Exception:
+                    date_str = datetime.now().strftime("%d-%m-%y")
+                try:
+                    fmt_name = self.format_var.get() if hasattr(self, 'format_var') else getattr(self.manager, 'format_name', 'EDISON')
+                except Exception:
+                    fmt_name = getattr(self.manager, 'format_name', 'EDISON')
+                if not fmt_name:
+                    fmt_name = getattr(self.manager, 'format_name', 'EDISON') or 'EDISON'
+
+                title = f"Torneo {fmt_name} ({date_str})"
+                timer_info = {
+                    "time_left": getattr(self, 'time_left', 0),
+                    "duration_secs": getattr(self, 'round_minutes', 50) * 60,
+                    "status": "running" if getattr(self, 'timer_running', False) else "paused"
+                }
+                curr_round = getattr(self.manager, 'current_round', 0)
+                status_val = "RUNNING" if curr_round > 0 else "LOBBY"
+                if getattr(self.manager, 'status', '') == "finished":
+                    status_val = "FINISHED"
+                if status:
+                    status_val = status
+                is_dummy = getattr(self, 'is_dummy_tournament', False)
+
                 def _do_remote_sync():
                     try:
                         matches_data = []
@@ -303,17 +344,6 @@ class TournamentUI(ctk.CTkFrame):
                                     "note": "",
                                     "matches_played": p.matches_played
                                 })
-                        timer_info = {
-                            "time_left": getattr(self, 'time_left', 0),
-                            "duration_secs": getattr(self, 'round_minutes', 50) * 60,
-                            "status": "running" if getattr(self, 'timer_running', False) else "paused"
-                        }
-                        title = f"Torneo {self.manager.format_name} ({getattr(self, 'date_var', tk.StringVar()).get()})"
-                        status_val = "RUNNING" if getattr(self.manager, 'current_round', 0) > 0 else "LOBBY"
-                        if getattr(self.manager, 'status', '') == "finished":
-                            status_val = "FINISHED"
-                        if status:
-                            status_val = status
 
                         round_history_data = []
                         if getattr(self.manager, 'rounds', None):
@@ -329,21 +359,33 @@ class TournamentUI(ctk.CTkFrame):
                                     })
                                 round_history_data.append({"round": r_idx, "matches": m_list})
 
-                        self.remote_sync.sync_room_state(
-                            room_code=self.active_room_code,
+                        ok, msg = self.remote_sync.sync_room_state(
+                            room_code=room_code,
                             title=title,
-                            current_round=self.manager.current_round,
+                            current_round=curr_round,
                             pairings=matches_data,
                             standings=standings_data,
                             timer_info=timer_info,
                             status=status_val,
-                            format_name=getattr(self.manager, 'format_name', 'EDISON'),
+                            format_name=fmt_name,
                             round_history=round_history_data,
-                            is_dummy=getattr(self, 'is_dummy_tournament', False)
+                            is_dummy=is_dummy
                         )
+                        self._last_cloud_sync_ok = ok
+                        self._last_cloud_sync_msg = msg
+                        if not ok:
+                            print(f"[TournamentUI] Cloud room sync failed for #{room_code}: {msg}")
+                        if on_complete:
+                            on_complete(ok, msg)
                     except Exception as err:
+                        self._last_cloud_sync_ok = False
+                        self._last_cloud_sync_msg = str(err)
                         print("[TournamentUI] Error syncing to cloud hosting:", err)
+                        if on_complete:
+                            on_complete(False, str(err))
                 threading.Thread(target=_do_remote_sync, daemon=True).start()
+            elif on_complete:
+                on_complete(False, "Sincronización cloud desactivada.")
 
     def ensure_active_room(self):
         """Asegura que exista una sala interactiva activa para este torneo."""
@@ -381,7 +423,9 @@ class TournamentUI(ctk.CTkFrame):
             if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
                 try:
                     ok, cloud_events = self.remote_sync.fetch_room_events(room_code)
-                    if ok and cloud_events and "players" in cloud_events:
+                    if not ok and cloud_events and cloud_events.get("not_found"):
+                        self.after(0, lambda: self._trigger_cloud_room_resync("setup_poll_404"))
+                    elif ok and cloud_events and "players" in cloud_events:
                         for cp in cloud_events["players"]:
                             trm.register_player(
                                 room_code=room_code,
@@ -389,7 +433,8 @@ class TournamentUI(ctk.CTkFrame):
                                 nickname=cp.get("nickname", "") or "",
                                 konami_id=cp.get("konami_id", "") or "",
                                 deck_archetype=cp.get("deck_archetype", "") or "",
-                                session_token=cp.get("session_token", "") or ""
+                                session_token=cp.get("session_token", "") or "",
+                                checked_in_at=cp.get("checked_in_at")
                             )
                 except Exception as ex_cloud:
                     print(f"[TournamentUI] Error fetching room events from cloud: {ex_cloud}")
@@ -439,11 +484,19 @@ class TournamentUI(ctk.CTkFrame):
                     print(f"[TournamentUI] Error persisting room player to DB: {ex_sql}")
 
                 # Añadir al torneo en curso si aún no está en la lista de inscritos
+                p_checkin_at = p.get('checked_in_at')
                 if p_name.lower() not in existing_names:
-                    new_p = Player(name=p_name, konami_id=p_kid, phone='', email='', paid=False)
+                    new_p = Player(name=p_name, konami_id=p_kid, phone='', email='', paid=False, checked_in_at=p_checkin_at)
                     self.manager.players.append(new_p)
                     existing_names.add(p_name.lower())
                     added_to_tournament += 1
+                elif p_checkin_at:
+                    for existing_p in self.manager.players:
+                        if existing_p.name.strip().lower() == p_name.lower():
+                            cur_ts = getattr(existing_p, 'checked_in_at', None)
+                            if not cur_ts or str(p_checkin_at) < str(cur_ts):
+                                existing_p.checked_in_at = p_checkin_at
+                            break
 
             if db_updated:
                 self.after(0, self.load_db)
@@ -719,7 +772,9 @@ class TournamentUI(ctk.CTkFrame):
             # 3. Consultar eventos del hosting remoto si la sincronización está activa
             if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
                 ok, cloud_data = self.remote_sync.fetch_room_events(self.active_room_code)
-                if ok and cloud_data:
+                if not ok and cloud_data and cloud_data.get("not_found"):
+                    self._trigger_cloud_room_resync("reports_poll_404")
+                elif ok and cloud_data:
                     # Mezclar reportes remotos confirmados
                     cloud_reports = cloud_data.get("reports", [])
                     for cr in cloud_reports:
@@ -1045,28 +1100,9 @@ class TournamentUI(ctk.CTkFrame):
         room = trm.create_or_get_room(title=title, format_name=fmt, scheduled_id=sched_id, room_code=getattr(self, 'active_room_code', None))
         self.active_room_code = room['room_code']
 
-        # Sincronizar estado actual del manager
-        # Sincronizar estado inicial (crear la sala también en Render en estado LOBBY)
-        if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
-            def _create_room_in_cloud():
-                try:
-                    self.remote_sync.sync_room_state(
-                        room_code=room['room_code'],
-                        title=title,
-                        current_round=0,
-                        pairings=[],
-                        standings=[],
-                        timer_info={},
-                        status="LOBBY",
-                        format_name=fmt
-                    )
-                except Exception as err:
-                    print("[TournamentUI] Error syncing lobby to cloud:", err)
-            threading.Thread(target=_create_room_in_cloud, daemon=True).start()
-
         win = ctk.CTkToplevel(self)
         win.title(f"📱 Sala Interactiva de Torneo - PIN #{room['room_code']}")
-        win.geometry("800x560")
+        win.geometry("820x620")
         win.configure(fg_color="#0f172a")
         win.transient(self)
         win.grab_set()
@@ -1085,8 +1121,8 @@ class TournamentUI(ctk.CTkFrame):
         left_f = ctk.CTkFrame(content, fg_color="#1e293b", corner_radius=10, width=280)
         left_f.pack(side="left", fill="y", padx=(0, 10))
 
-        ctk.CTkLabel(left_f, text="PIN DE ACCESO:", font=UI_FONT_SMALL, text_color="#94a3b8").pack(pady=(15, 0))
-        ctk.CTkLabel(left_f, text=f"#{room['room_code']}", font=("Orbitron", 28, "bold"), text_color="#38bdf8").pack(pady=(0, 6))
+        ctk.CTkLabel(left_f, text="PIN DE ACCESO:", font=UI_FONT_SMALL, text_color="#94a3b8").pack(pady=(12, 0))
+        ctk.CTkLabel(left_f, text=f"#{room['room_code']}", font=("Orbitron", 28, "bold"), text_color="#38bdf8").pack(pady=(0, 4))
 
         base_url = "https://subarashii-academy.onrender.com"
         if getattr(self, 'remote_sync', None) and self.remote_sync.remote_url:
@@ -1104,13 +1140,54 @@ class TournamentUI(ctk.CTkFrame):
         qr_lbl.pack(pady=4)
 
         display_url = base_url.replace("https://", "").replace("http://", "") + f"/unirse/{room['room_code']}"
-        ctk.CTkLabel(left_f, text=display_url, font=("Roboto", 10), text_color="#38bdf8").pack(pady=(4, 10))
+        ctk.CTkLabel(left_f, text=display_url, font=("Roboto", 10), text_color="#38bdf8").pack(pady=(4, 4))
 
-        ctk.CTkButton(left_f, text="🖨️ Imprimir QR para Pared", font=("Roboto", 12, "bold"), fg_color="#0284c7", hover_color="#0369a1", text_color="#ffffff", height=36,
-                      command=lambda: self.open_print_poster_dialog(room['room_code'], url, title, fmt)).pack(fill="x", padx=15, pady=(0, 8))
+        # Indicador de estado de publicación en la web (Render)
+        cloud_enabled = bool(getattr(self, 'remote_sync', None) and self.remote_sync.enabled)
+        init_cloud_txt = "⏳ Sincronizando sala con la web..." if cloud_enabled else "⚠️ Hosting Cloud desactivado (solo local)"
+        init_cloud_color = "#fbbf24" if cloud_enabled else "#f87171"
+        lbl_cloud_status = ctk.CTkLabel(
+            left_f,
+            text=init_cloud_txt,
+            font=("Roboto", 11, "bold"),
+            text_color=init_cloud_color,
+            wraplength=250
+        )
+        lbl_cloud_status.pack(pady=(2, 8), padx=10)
 
-        ctk.CTkButton(left_f, text="🌐 Abrir Sala en Navegador", font=UI_FONT_SMALL, fg_color="#334155", hover_color="#475569",
-                      command=lambda: webbrowser.open(url)).pack(fill="x", padx=15, pady=(0, 15))
+        def _update_cloud_status(ok: bool, msg: str):
+            def _apply():
+                if not win.winfo_exists():
+                    return
+                if ok:
+                    lbl_cloud_status.configure(text=f"✅ Sala #{room['room_code']} activa en la web", text_color="#4ade80")
+                else:
+                    short_msg = (msg or "Sin respuesta del servidor")[:70]
+                    lbl_cloud_status.configure(text=f"❌ Error web: {short_msg}", text_color="#f87171")
+            try:
+                win.after(0, _apply)
+            except Exception:
+                pass
+
+        def _manual_resync_cloud():
+            if not (getattr(self, 'remote_sync', None) and self.remote_sync.enabled):
+                _update_cloud_status(False, "Hosting Cloud desactivado")
+                return
+            lbl_cloud_status.configure(text="⏳ Despertando servidor y sincronizando...", text_color="#fbbf24")
+            self.sync_active_room(on_complete=_update_cloud_status)
+
+        ctk.CTkButton(left_f, text="🔄 Re-sincronizar con la Web", font=UI_FONT_SMALL, fg_color="#0f766e", hover_color="#0d9488", text_color="#ffffff", height=30,
+                      command=_manual_resync_cloud).pack(fill="x", padx=15, pady=(0, 6))
+
+        ctk.CTkButton(left_f, text="🖨️ Imprimir QR para Pared", font=("Roboto", 12, "bold"), fg_color="#0284c7", hover_color="#0369a1", text_color="#ffffff", height=34,
+                      command=lambda: self.open_print_poster_dialog(room['room_code'], url, title, fmt)).pack(fill="x", padx=15, pady=(0, 6))
+
+        ctk.CTkButton(left_f, text="🌐 Abrir Sala en Navegador", font=UI_FONT_SMALL, fg_color="#334155", hover_color="#475569", height=30,
+                      command=lambda: webbrowser.open(url)).pack(fill="x", padx=15, pady=(0, 12))
+
+        # Sincronizar el estado real actual del torneo con la nube (respetando LOBBY o RUNNING)
+        if cloud_enabled:
+            self.sync_active_room(on_complete=_update_cloud_status)
 
         # Derecha: Lista de jugadores inscritos
         right_f = ctk.CTkFrame(content, fg_color="#1e293b", corner_radius=10)
@@ -1125,14 +1202,16 @@ class TournamentUI(ctk.CTkFrame):
         tree_f = ctk.CTkFrame(right_f, fg_color="transparent")
         tree_f.pack(fill="both", expand=True, padx=15, pady=(0, 10))
 
-        cols = ("name", "dorm", "time")
+        cols = ("name", "dorm", "time", "punctual")
         tree = ttk.Treeview(tree_f, columns=cols, show="headings", height=8, selectmode="extended")
         tree.heading("name", text="Nombre")
         tree.heading("dorm", text="Casa / Dorm")
         tree.heading("time", text="Hora Check-in")
-        tree.column("name", width=180, anchor="w")
-        tree.column("dorm", width=140, anchor="center")
-        tree.column("time", width=100, anchor="center")
+        tree.heading("punctual", text="Puntualidad")
+        tree.column("name", width=165, anchor="w")
+        tree.column("dorm", width=130, anchor="center")
+        tree.column("time", width=95, anchor="center")
+        tree.column("punctual", width=95, anchor="center")
         tree.pack(side="left", fill="both", expand=True)
 
         sc = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
@@ -1150,41 +1229,77 @@ class TournamentUI(ctk.CTkFrame):
                       command=import_players_to_tournament).pack(side="left", fill="x", expand=True, padx=(0, 10))
 
         polling_active = True
-        def poll_room():
+        poll_in_flight = False
+
+        def _render_players_list(plist):
             if not polling_active or not win.winfo_exists():
                 return
             try:
-                # Si la sincronización en la nube está activa, consultar y sincronizar check-ins de Render
-                if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
-                    try:
-                        ok, cloud_events = self.remote_sync.fetch_room_events(room['room_code'])
-                        if ok and cloud_events and "players" in cloud_events:
-                            for cp in cloud_events["players"]:
-                                trm.register_player(
-                                    room_code=room['room_code'],
-                                    player_name=cp.get("player_name", ""),
-                                    konami_id=cp.get("konami_id", "") or "",
-                                    deck_archetype=cp.get("deck_archetype", "") or "",
-                                    session_token=cp.get("session_token", "") or ""
-                                )
-                    except Exception:
-                        pass
-
-                plist = trm.get_room_players(room['room_code'])
                 lbl_players_count.configure(text=f"Jugadores en Sala: {len(plist)}")
-                from utils import format_iso_to_local_time
+                from utils import format_iso_to_local_time, is_checkin_punctual
+                date_val = self.date_var.get() if hasattr(self, 'date_var') else datetime.now().strftime("%d-%m-%y")
+                sched_event = self._resolve_scheduled_tournament_for_export(date_val)
                 for item in tree.get_children():
                     tree.delete(item)
                 for p in plist:
-                    t_str = format_iso_to_local_time(p.get('checked_in_at', ''))
+                    chk_iso = p.get('checked_in_at', '')
+                    t_str = format_iso_to_local_time(chk_iso)
+                    if sched_event and sched_event.get('time'):
+                        is_on_time = is_checkin_punctual(chk_iso, sched_event.get('date') or date_val, sched_event.get('time'))
+                        punct_txt = "✅ +1 pt" if is_on_time else "⏰ Tarde"
+                    else:
+                        punct_txt = "-"
                     tree.insert("", "end", values=(
                         p['player_name'],
                         p.get('dorm', 'Intercambio'),
-                        t_str
+                        t_str,
+                        punct_txt
                     ))
             except Exception:
                 pass
-            win.after(2000, poll_room)
+
+        def _poll_worker():
+            nonlocal poll_in_flight
+            try:
+                local_trm = TournamentRoomManager()
+                if getattr(self, 'remote_sync', None) and self.remote_sync.enabled:
+                    try:
+                        ok, cloud_events = self.remote_sync.fetch_room_events(room['room_code'])
+                        if not ok and cloud_events and cloud_events.get("not_found"):
+                            # Render perdió la sala (cold start / reinicio): auto-recrear en la nube
+                            win.after(0, lambda: self._trigger_cloud_room_resync("qr_window_404", on_complete=_update_cloud_status))
+                        elif ok and cloud_events:
+                            _update_cloud_status(True, "Sala sincronizada")
+                            if "players" in cloud_events:
+                                for cp in cloud_events["players"]:
+                                    local_trm.register_player(
+                                        room_code=room['room_code'],
+                                        player_name=cp.get("player_name", ""),
+                                        nickname=cp.get("nickname", "") or "",
+                                        konami_id=cp.get("konami_id", "") or "",
+                                        deck_archetype=cp.get("deck_archetype", "") or "",
+                                        session_token=cp.get("session_token", "") or "",
+                                        checked_in_at=cp.get("checked_in_at")
+                                    )
+                    except Exception:
+                        pass
+
+                plist = local_trm.get_room_players(room['room_code'])
+                if polling_active and win.winfo_exists():
+                    win.after(0, lambda pl=plist: _render_players_list(pl))
+            except Exception:
+                pass
+            finally:
+                poll_in_flight = False
+
+        def poll_room():
+            nonlocal poll_in_flight
+            if not polling_active or not win.winfo_exists():
+                return
+            if not poll_in_flight:
+                poll_in_flight = True
+                threading.Thread(target=_poll_worker, daemon=True).start()
+            win.after(2500, poll_room)
 
         def on_close():
             nonlocal polling_active
@@ -2860,20 +2975,84 @@ class TournamentUI(ctk.CTkFrame):
                 pass
         return date_text
             
+    def _resolve_scheduled_tournament_for_export(self, date_val):
+        """Obtiene el torneo programado vinculado (o coincidente por fecha y formato) para evaluar puntualidad."""
+        try:
+            from calendar_manager import CalendarManager
+            cm = CalendarManager()
+            sched_id = getattr(self, 'current_scheduled_id', None)
+            if sched_id:
+                sched = cm.get_scheduled_tournament_by_id(sched_id)
+                if sched:
+                    return sched
+            fmt = (self.manager.format_name or "").strip().upper()
+            candidates = cm.get_tournaments_for_date(date_val)
+            for c in candidates:
+                if (c.get('format_name') or "").strip().upper() == fmt:
+                    return c
+        except Exception as e:
+            print(f"[TournamentUI] Error resolving scheduled tournament: {e}")
+        return None
+
+    def _collect_room_checkins_map(self, sched_event=None):
+        """Construye mapas de check-in QR (por Konami ID y por nombre normalizado) conservando la hora más temprana."""
+        by_kid = {}
+        by_name = {}
+        try:
+            from tournament_room_manager import TournamentRoomManager
+            from utils import normalize_player_name
+            trm = TournamentRoomManager()
+            room_rows = []
+            room_code = getattr(self, 'active_room_code', None)
+            if room_code:
+                room_rows.extend(trm.get_room_players(room_code) or [])
+            if sched_event and sched_event.get('id'):
+                room_rows.extend(trm.get_room_players_by_scheduled_id(sched_event['id']) or [])
+
+            def _keep_earliest(target_map, key, ts):
+                if not key or not ts:
+                    return
+                if key not in target_map or str(ts) < str(target_map[key]):
+                    target_map[key] = ts
+
+            for r in room_rows:
+                ts = r.get('checked_in_at')
+                if not ts:
+                    continue
+                kid = (r.get('konami_id') or '').strip()
+                if kid:
+                    _keep_earliest(by_kid, kid, ts)
+                pname = normalize_player_name(r.get('player_name') or '')
+                if pname:
+                    _keep_earliest(by_name, pname, ts)
+                pnick = normalize_player_name(r.get('nickname') or '')
+                if pnick:
+                    _keep_earliest(by_name, pnick, ts)
+        except Exception as e:
+            print(f"[TournamentUI] Error collecting room checkins: {e}")
+        return by_kid, by_name
+
     def export_to_league(self):
         if self.exported_to_league:
             messagebox.showwarning("Atencion", "Este torneo ya fue exportado a la liga en esta sesion.")
             return
 
         try:
+            from utils import is_checkin_punctual, normalize_player_name, PUNCTUALITY_TOLERANCE_MINUTES
             league_path = self.store_manager.get_active_league_db_path()
             active_store = self.store_manager.get_active_store()
             lm = LeagueManager(db_path=league_path, current_format=self.manager.format_name)
             date_val = getattr(self, "date_var", tk.StringVar(value=datetime.now().strftime("%d-%m-%y"))).get()
             standings = self.manager.get_standings()
             ranks = {player: rank for rank, player in self.manager.get_ranked_standings()}
-            
+
+            sched_event = self._resolve_scheduled_tournament_for_export(date_val)
+            by_kid, by_name = self._collect_room_checkins_map(sched_event)
+            sched_date = (sched_event.get('date') if sched_event else None) or date_val
+            sched_time = sched_event.get('time') if sched_event else None
+
             results = []
+            punctual_count = 0
             for p in standings:
                 rank = ranks.get(p, 0)
                 placement_points = 0
@@ -2882,29 +3061,51 @@ class TournamentUI(ctk.CTkFrame):
                 elif rank <= 4:
                     placement_points = 5
 
+                # Evaluar puntualidad exclusivamente con la hora de check-in en Sala QR contra hora programada (+5 min)
+                chk_candidates = []
+                if getattr(p, 'checked_in_at', None):
+                    chk_candidates.append(p.checked_in_at)
+                p_kid = (getattr(p, 'konami_id', '') or '').strip()
+                if p_kid and p_kid in by_kid:
+                    chk_candidates.append(by_kid[p_kid])
+                p_norm = normalize_player_name(p.name)
+                if p_norm and p_norm in by_name:
+                    chk_candidates.append(by_name[p_norm])
+
+                earliest_chk = min(chk_candidates) if chk_candidates else None
+                is_punctual = bool(
+                    sched_time and earliest_chk and is_checkin_punctual(
+                        earliest_chk, sched_date, sched_time, tolerance_minutes=PUNCTUALITY_TOLERANCE_MINUTES
+                    )
+                )
+                if is_punctual:
+                    punctual_count += 1
+
                 results.append({
                     "name": p.name,
                     "match_pts": p.points,
                     "placement_points": placement_points,
+                    "punctual": is_punctual,
                     "phone": p.phone,
                     "email": p.email
                 })
                 
-            lm.export_tournament_results(date_val, results, profit=getattr(self.manager, 'tournament_profit', 0.0))
+            real_tid = lm.export_tournament_results(date_val, results, profit=getattr(self.manager, 'tournament_profit', 0.0))
             self.exported_to_league = True
 
-            if getattr(self, 'current_scheduled_id', None):
+            target_sched_id = getattr(self, 'current_scheduled_id', None) or (sched_event.get('id') if sched_event else None)
+            if target_sched_id:
                 try:
                     from calendar_manager import CalendarManager
-                    self.cursor.execute("SELECT MAX(id) as mid FROM tournaments")
-                    last_t = self.cursor.fetchone()
-                    real_tid = last_t['mid'] if last_t else None
-                    CalendarManager().update_scheduled_status(self.current_scheduled_id, 'FINALIZADO', tournament_id=real_tid)
+                    CalendarManager().update_scheduled_status(target_sched_id, 'FINALIZADO', tournament_id=real_tid)
                 except Exception as e:
                     print("Error marking scheduled tournament as finished:", e)
 
             self.autosave_tournament()
-            messagebox.showinfo("Exito", f"Resultados exportados a la liga de {active_store}.")
+            extra_msg = ""
+            if sched_time:
+                extra_msg = f"\nPuntualidad QR (<= {sched_time} + {PUNCTUALITY_TOLERANCE_MINUTES} min): {punctual_count} jugador(es) recibieron +1 pt."
+            messagebox.showinfo("Exito", f"Resultados exportados a la liga de {active_store}.{extra_msg}")
             if hasattr(self.master, 'open_league'):
                 self.master.open_league(self.manager.format_name)
         except Exception as e:
@@ -2924,6 +3125,9 @@ class TournamentUI(ctk.CTkFrame):
             self.round_minutes = 40
             self.date_var.set(datetime.now().strftime("%d-%m-%y"))
             self.active_room_code = None
+            self.current_scheduled_id = None
+            self._room_cloud_initialized = False
+            self._last_cloud_resync_ts = 0.0
             self.is_dummy_tournament = False
             self._dummy_drop_simulated = False
             self._tournament_already_published = False
