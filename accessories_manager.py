@@ -1,8 +1,14 @@
 import os
+import sys
 import json
+import shutil
 import uuid
+from utils import get_appdata_dir, get_resource_path
 
-DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
+if getattr(sys, "frozen", False):
+    DATA_DIR = os.path.join(get_appdata_dir(), "data")
+else:
+    DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 ACCESSORIES_FILE = os.path.join(DATA_DIR, "accessories_inventory.json")
 
 DEFAULT_ACCESSORIES = [
@@ -72,6 +78,14 @@ class AccessoriesManager:
     def ensure_data_file(self):
         os.makedirs(os.path.dirname(self.filepath), exist_ok=True)
         if not os.path.exists(self.filepath):
+            if getattr(sys, "frozen", False):
+                bundled = get_resource_path(os.path.join("data", "accessories_inventory.json"))
+                if os.path.exists(bundled):
+                    try:
+                        shutil.copy2(bundled, self.filepath)
+                        return
+                    except Exception:
+                        pass
             self.save_accessories(DEFAULT_ACCESSORIES)
 
     def load_accessories(self):

@@ -3,10 +3,11 @@ import requests
 import re
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
+from utils import get_resource_path
 
 CACHE_DIR = "cache"
 API_URL = "https://db.ygoprodeck.com/api/v7/cardinfo.php"
-TITLE_FONT_FILE = "Orbitron-Black.ttf"
+TITLE_FONT_FILE = get_resource_path("Orbitron-Black.ttf")
 
 def download_card_image(name):
     """Descarga la carta de YGOPRODECK si no existe en caché."""

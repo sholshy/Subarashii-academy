@@ -1,7 +1,8 @@
-﻿from datetime import datetime
+from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont
+from utils import get_resource_path
 
-TITLE_FONT_FILE = "Orbitron-Black.ttf"
+TITLE_FONT_FILE = get_resource_path("Orbitron-Black.ttf")
 
 
 def load_font(size):

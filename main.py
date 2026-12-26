@@ -2,8 +2,17 @@ import tkinter as tk
 from tkinter import ttk
 import customtkinter as ctk
 import os
-import winsound
+import sys
+try:
+    import winsound
+except ImportError:
+    winsound = None
 from PIL import Image, ImageTk
+
+from utils import get_appdata_dir, get_resource_path
+
+if getattr(sys, "frozen", False):
+    os.chdir(get_appdata_dir())
 
 from tournament_ui import TournamentUI
 from league_ui import LeagueUI
@@ -30,7 +39,7 @@ class YgoToolsApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_icon.ico")
+        icon_path = get_resource_path("app_icon.ico")
         if os.path.exists(icon_path):
             try:
                 self.iconbitmap(icon_path)
@@ -163,13 +172,13 @@ class YgoToolsApp(ctk.CTk):
             self.after(80, self.animate_gif)
         
     def play_music(self):
-        from utils import get_resource_path
         music_path = get_resource_path("keygen.wav")
-        if not self.music_muted and os.path.exists(music_path):
+        if winsound and not self.music_muted and os.path.exists(music_path):
             winsound.PlaySound(music_path, winsound.SND_ASYNC | winsound.SND_LOOP)
             
     def stop_music(self):
-        winsound.PlaySound(None, winsound.SND_PURGE)
+        if winsound:
+            winsound.PlaySound(None, winsound.SND_PURGE)
         
     def toggle_music(self):
         self.music_muted = not self.music_muted
