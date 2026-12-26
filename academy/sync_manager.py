@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import sqlite3
 import hashlib
@@ -7,10 +8,14 @@ from datetime import datetime
 
 from database import migrate_academy_schema
 from academy.ranking_explainer import explain_player
+from utils import get_appdata_dir, get_resource_path
 
 class SyncManager:
     def __init__(self):
-        self.base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if getattr(sys, "frozen", False):
+            self.base_dir = get_appdata_dir()
+        else:
+            self.base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.sync_dir = os.path.join(self.base_dir, "data", "academy", "sync")
         self.snapshots_dir = os.path.join(self.sync_dir, "snapshots")
         self.manifest_path = os.path.join(self.sync_dir, "manifest.json")
@@ -18,6 +23,14 @@ class SyncManager:
         
         os.makedirs(self.snapshots_dir, exist_ok=True)
         os.makedirs(self.mock_server_dir, exist_ok=True)
+
+        if getattr(sys, "frozen", False) and not os.path.exists(os.path.join(self.mock_server_dir, "manifest.json")):
+            bundled_mock = get_resource_path(os.path.join("mock_server", "public_api"))
+            if os.path.isdir(bundled_mock):
+                try:
+                    shutil.copytree(bundled_mock, self.mock_server_dir, dirs_exist_ok=True)
+                except Exception:
+                    pass
         
         # Initialize manifest if it doesn't exist
         if not os.path.exists(self.manifest_path):

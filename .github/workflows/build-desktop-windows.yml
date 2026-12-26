@@ -1,0 +1,137 @@
+name: Build Windows Desktop Executable
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Opcional: crear/actualizar un GitHub Release con este tag (ej. v1.1.0)"
+        required: false
+        default: ""
+  push:
+    branches:
+      - build/windows-desktop-exe
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11.9
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+          cache: "pip"
+          cache-dependency-path: "requirements-desktop.txt"
+
+      - name: Install desktop dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-desktop.txt
+
+      - name: Build YGO_Tools.exe with PyInstaller
+        shell: pwsh
+        run: |
+          python build_exe.py
+
+      - name: Verify bundled executable and assets
+        shell: pwsh
+        run: |
+          $requiredPaths = @(
+            "dist\YGO_Tools\YGO_Tools.exe",
+            "dist\YGO_Tools\_internal\app_icon.ico",
+            "dist\YGO_Tools\_internal\Orbitron-Black.ttf",
+            "dist\YGO_Tools\_internal\background.png",
+            "dist\YGO_Tools\_internal\yugi_dance.gif",
+            "dist\YGO_Tools\_internal\keygen.wav",
+            "dist\YGO_Tools\_internal\edison_banlist.json",
+            "dist\YGO_Tools\_internal\templates\public",
+            "dist\YGO_Tools\_internal\static",
+            "dist\YGO_Tools\_internal\mock_server\public_api\manifest.json",
+            "dist\YGO_Tools\_internal\data\achievements\catalog.json",
+            "dist\YGO_Tools\_internal\data\missions\catalog.json",
+            "dist\YGO_Tools\_internal\data\accessories_inventory.json",
+            "dist\YGO_Tools\_internal\customtkinter"
+          )
+          foreach ($p in $requiredPaths) {
+            if (-not (Test-Path $p)) {
+              Write-Error "Falta archivo o carpeta requerida en el build: $p"
+              exit 1
+            }
+          }
+          Write-Host "Todos los recursos requeridos están empaquetados correctamente."
+
+          # Smoke test: lanzar brevemente el ejecutable y confirmar que no crashea al iniciar
+          $proc = Start-Process -FilePath (Resolve-Path "dist\YGO_Tools\YGO_Tools.exe") -PassThru
+          Start-Sleep -Seconds 6
+          if ($proc.HasExited) {
+            Write-Error "YGO_Tools.exe terminó inesperadamente al iniciar (código: $($proc.ExitCode))."
+            exit 1
+          }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "Smoke test exitoso: YGO_Tools.exe inició y permaneció estable."
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\YGO_Tools\*" -DestinationPath "YGO_Tools_Windows_Portable.zip" -Force
+          Get-Item "YGO_Tools_Windows_Portable.zip" | Select-Object Name, Length
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Inno Setup no encontrado, instalando via winget/choco..."
+            choco install innosetup -y --no-progress
+          }
+          if (Test-Path $iscc) {
+            & $iscc installer_script.iss
+            Get-Item "Output\YGOTools_Installer.exe" | Select-Object Name, Length
+          } else {
+            Write-Warning "No se pudo encontrar ISCC.exe; se omitirá el instalador."
+          }
+
+      - name: Upload Portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YGO_Tools_Windows_Portable
+          path: YGO_Tools_Windows_Portable.zip
+          retention-days: 30
+
+      - name: Upload Installer artifact
+        if: ${{ hashFiles('Output/YGOTools_Installer.exe') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: YGO_Tools_Windows_Installer
+          path: Output/YGOTools_Installer.exe
+          retention-days: 30
+
+      - name: Publish GitHub Release (on tag or manual release_tag)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event.inputs.release_tag }}" -ne "") {
+            "${{ github.event.inputs.release_tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          $assets = @("YGO_Tools_Windows_Portable.zip")
+          if (Test-Path "Output\YGOTools_Installer.exe") {
+            $assets += "Output\YGOTools_Installer.exe"
+          }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "YGO Tools Desktop ($tag)" --notes "Compilación automática para Windows (ZIP portable e instalador)."
+          }

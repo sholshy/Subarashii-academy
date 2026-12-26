@@ -1,10 +1,16 @@
 import os
+import sys
 import json
 from datetime import datetime
 from functools import wraps
 from flask import Flask, render_template, abort, request, jsonify, redirect, url_for, session, render_template_string
+from utils import get_appdata_dir, get_resource_path
 
-app = Flask(__name__, template_folder="templates/public", static_folder="static")
+app = Flask(
+    __name__,
+    template_folder=get_resource_path(os.path.join("templates", "public")),
+    static_folder=get_resource_path("static"),
+)
 
 IS_PRODUCTION = bool(os.environ.get("RENDER") or os.environ.get("DYNO") or os.environ.get("FLASK_ENV") == "production")
 
@@ -84,6 +90,12 @@ def organizer_auth_required(f):
 def get_snapshot_data():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     mock_dir = os.path.join(base_dir, "mock_server", "public_api")
+    if getattr(sys, "frozen", False):
+        appdata_mock = os.path.join(get_appdata_dir(), "mock_server", "public_api")
+        if os.path.exists(os.path.join(appdata_mock, "manifest.json")):
+            mock_dir = appdata_mock
+        else:
+            mock_dir = get_resource_path(os.path.join("mock_server", "public_api"))
     manifest_path = os.path.join(mock_dir, "manifest.json")
     
     snapshot_path = None

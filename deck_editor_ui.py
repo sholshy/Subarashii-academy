@@ -124,7 +124,8 @@ class DeckEditorUI(ctk.CTkFrame):
         
         # Load local banlist if exists
         import os, json
-        filename = f"{fmt.lower().replace(' ', '_')}_banlist.json"
+        from utils import get_resource_path
+        filename = get_resource_path(f"{fmt.lower().replace(' ', '_')}_banlist.json")
         if os.path.exists(filename):
             try:
                 with open(filename, "r", encoding="utf-8") as bf:

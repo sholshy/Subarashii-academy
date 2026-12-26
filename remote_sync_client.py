@@ -1,8 +1,10 @@
 import os
+import sys
 import json
 import time
 import requests
 from typing import Dict, Any, Optional, Tuple
+from utils import get_appdata_dir
 
 class RemoteSyncClient:
     """
@@ -13,6 +15,8 @@ class RemoteSyncClient:
     def __init__(self, config_path: Optional[str] = None):
         if config_path:
             self.config_path = config_path
+        elif getattr(sys, "frozen", False):
+            self.config_path = os.path.join(get_appdata_dir(), "remote_sync_config.json")
         else:
             base_dir = os.path.dirname(os.path.abspath(__file__))
             self.config_path = os.path.join(base_dir, "remote_sync_config.json")
